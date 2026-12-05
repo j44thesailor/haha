@@ -153,7 +153,6 @@
     const wrapper = document.createElement("div");
     wrapper.className = "picker-wrapper";
     wrapper.style.position = "relative";
-    wrapper.style.display = "inline-block";
 
     const trigger = document.createElement("button");
     trigger.type = "button";
@@ -450,7 +449,6 @@
     const wrapper = document.createElement("div");
     wrapper.className = "picker-wrapper";
     wrapper.style.position = "relative";
-    wrapper.style.display = "inline-block";
 
     const trigger = document.createElement("button");
     trigger.type = "button";
@@ -744,7 +742,6 @@
     const wrapper = document.createElement("div");
     wrapper.className = "picker-wrapper custom-select-wrapper";
     wrapper.style.position = "relative";
-    wrapper.style.display = "inline-block";
 
     const trigger = document.createElement("button");
     trigger.type = "button";
