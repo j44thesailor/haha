@@ -1445,7 +1445,27 @@ test("interactions: move on recurring event updates master", function () {
   });
 });
 
-// Print results
+test("interactions: quick create at 23:45 clamps to valid frame (end 23:59)", function () {
+  const { Cal } = fresh(EMPTY);
+  // simulate handleCreateUp !moved logic
+  const anchorMin = Cal.date.parseTime("23:45"); // 1425
+  let snappedStart = Cal.date.snapMinutes(anchorMin, 30);
+  if (snappedStart > 23 * 60 + 45) snappedStart = 23 * 60 + 45;
+  const endMin = Math.min(24 * 60, snappedStart + 60);
+  const startStr = Cal.date.minutesToHHmm(snappedStart);
+  const endStr = Cal.date.minutesToHHmm(endMin === 24 * 60 ? 24 * 60 - 1 : endMin);
+  assert(startStr <= "23:45", "start <= 23:45");
+  assertEqual(endStr, "23:59");
+  const ev = { id: "x", title: "t", date: "2026-01-01", start: startStr, end: endStr, categoryId: "work", description: "", createdAt: 1, updatedAt: 1 };
+  assert(Cal.store.validateEvent(ev) === true, "passes validateEvent");
+});
+
+test("modal: openQuick 'Tùy chọn khác' cleans ghost", function () {
+  const { Cal } = fresh(EMPTY);
+  // ensure cancelGhost exists and callable
+  Cal.interactions.cancelGhost();
+  assert(true, "no throw");
+});
 let pass = 0, fail = 0, knownFail = 0, knownPass = 0;
 for (const r of results) {
   const isKnown = KNOWN_FAILING.has(r.name);

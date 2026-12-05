@@ -799,6 +799,7 @@
     otherLink.addEventListener("click", function (e) {
       e.preventDefault();
       close();
+      Cal.interactions && Cal.interactions.cancelGhost && Cal.interactions.cancelGhost();
       Cal.modal.openNew({ date: date, start: start, end: end });
     });
 

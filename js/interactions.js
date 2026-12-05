@@ -543,12 +543,14 @@
     const moved = dragState.moved;
 
     if (!moved) {
-      const snappedStart = Cal.date.snapMinutes(anchorMin, 30);
-      const start = Cal.date.minutesToHHmm(snappedStart);
-      const end = Cal.date.minutesToHHmm(snappedStart + 60);
+      let snappedStart = Cal.date.snapMinutes(anchorMin, 30);
+      if (snappedStart > 23 * 60 + 45) snappedStart = 23 * 60 + 45;
+      // also snap to 30 boundary? Actually spec says clamp max 23:45
+      const endMin = Math.min(24 * 60, snappedStart + 60);
       const ghostRect = ghostEl ? ghostEl.getBoundingClientRect() : colEl.getBoundingClientRect();
+      updateGhost(snappedStart, endMin);
       cleanup();
-      openQuickCreate(colEl.dataset.iso, snappedStart, snappedStart + 60, ghostRect);
+      openQuickCreate(colEl.dataset.iso, snappedStart, endMin, ghostRect);
       return;
     }
 
