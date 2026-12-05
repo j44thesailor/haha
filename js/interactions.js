@@ -189,19 +189,51 @@
     };
 
     if (potentialDrag.isTouch) {
-      longPressTimer = setTimeout(function () {
-        if (!potentialDrag) return;
-        potentialDrag.longPressTriggered = true;
-        navigator.vibrate?.(10);
-        beginDrag(e);
-      }, LONG_PRESS_MS);
-    } else {
-      beginDrag(e);
+    const onTempMove = function (ev) {
+      if (!potentialDrag) { removeTemp(); return; }
+      const dx = ev.clientX - potentialDrag.startX;
+      const dy = ev.clientY - potentialDrag.startY;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      if (distance > LONG_PRESS_MOVE_THRESHOLD) {
+        if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+        removeTemp();
+        potentialDrag = null;
+      }
+    };
+    const onTempUp = function () {
+      if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+      removeTemp();
+      potentialDrag = null;
+    };
+    const onTempCancel = onTempUp;
+    function removeTemp() {
+      document.removeEventListener("pointermove", onTempMove);
+      document.removeEventListener("pointerup", onTempUp);
+      document.removeEventListener("pointercancel", onTempCancel);
     }
+    potentialDrag._removeTemp = removeTemp;
+    document.addEventListener("pointermove", onTempMove);
+    document.addEventListener("pointerup", onTempUp);
+    document.addEventListener("pointercancel", onTempCancel);
+
+    longPressTimer = setTimeout(function () {
+      if (!potentialDrag) return;
+      potentialDrag.longPressTriggered = true;
+      navigator.vibrate?.(10);
+      if (potentialDrag._removeTemp) potentialDrag._removeTemp();
+      beginDrag(e);
+    }, LONG_PRESS_MS);
+  } else {
+    beginDrag(e);
+  }
   }
 
   function beginDrag(e) {
     if (!potentialDrag) return;
+
+    if (potentialDrag._removeTemp) { potentialDrag._removeTemp(); potentialDrag._removeTemp = null; }
+
+    removeGhost();
 
     const colEl = potentialDrag.colEl;
     const startMin = getMinutesFromY(colEl, e.clientY);
@@ -314,7 +346,6 @@
       const start = Cal.date.minutesToHHmm(snappedStart);
       const end = Cal.date.minutesToHHmm(snappedStart + 60);
       const ghostRect = ghostEl ? ghostEl.getBoundingClientRect() : colEl.getBoundingClientRect();
-      removeGhost();
       cleanup();
       openQuickCreate(colEl.dataset.iso, snappedStart, snappedStart + 60, ghostRect);
       return;
@@ -329,7 +360,6 @@
     if (endMin > 24 * 60) endMin = 24 * 60;
 
     const ghostRect = ghostEl ? ghostEl.getBoundingClientRect() : colEl.getBoundingClientRect();
-    removeGhost();
     cleanup();
     openQuickCreate(colEl.dataset.iso, startMin, endMin, ghostRect);
 
