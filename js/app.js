@@ -44,12 +44,15 @@
     const cbContainer = document.getElementById("category-filters");
     cbContainer.innerHTML = "";
     Cal.store.CATEGORIES.forEach(function (c) {
+      const count = Cal.store.allEvents().filter(function (e) { return e.categoryId === c.id; }).length;
       const wrap = document.createElement("label");
       wrap.className = "cat-filter";
+      if (state.hiddenCategories.indexOf(c.id) !== -1) wrap.classList.add("dimmed");
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.checked = state.hiddenCategories.indexOf(c.id) === -1;
       cb.dataset.cat = c.id;
+      cb.className = "sr-only";
       cb.addEventListener("change", function () {
         if (cb.checked) state.hiddenCategories = state.hiddenCategories.filter(function (x) { return x !== c.id; });
         else if (state.hiddenCategories.indexOf(c.id) === -1) state.hiddenCategories.push(c.id);
@@ -58,14 +61,23 @@
       });
       const dot = document.createElement("span");
       dot.className = "cat-dot";
-      dot.style.background = c.color;
-      const txt = document.createElement("span");
-      txt.textContent = c.name;
-      wrap.appendChild(cb); wrap.appendChild(dot); wrap.appendChild(txt);
+      if (state.hiddenCategories.indexOf(c.id) !== -1) dot.classList.add("hollow");
+      dot.style.setProperty("--cat", c.color);
+      const name = document.createElement("span");
+      name.className = "cat-name";
+      name.textContent = c.name;
+      const cnt = document.createElement("span");
+      cnt.className = "cat-count";
+      cnt.textContent = count;
+      wrap.appendChild(cb); wrap.appendChild(dot); wrap.appendChild(name); wrap.appendChild(cnt);
       cbContainer.appendChild(wrap);
     });
 
     document.getElementById("period-title").textContent = titleForView();
+    const sl = document.getElementById("status-left");
+    const sr = document.getElementById("status-right");
+    if (sl) sl.textContent = "đang xem: " + titleForView();
+    if (sr) sr.textContent = "đã lưu: " + Cal.store.allEvents().length + " sự kiện";
   }
 
   function stepView(delta) {

@@ -18,18 +18,22 @@
       <button data-view="week">Tuần</button>
       <button data-view="day">Ngày</button>
     </div>
-    <div class="header-actions">
-      <button id="btn-export" class="btn">Xuất</button>
-      <label class="btn">Nhập<input id="btn-import" type="file" accept="application/json" hidden /></label>
-    </div>
+    <div class="header-actions"></div>
   </header>
   <div id="app-body">
     <aside id="sidebar">
+      <div class="brand">● LỊCH<span class="brand-sub">quản lý thời gian</span></div>
       <div id="mini-cal"></div>
+      <div class="section-label">DANH MỤC</div>
       <div id="category-filters" class="cat-filters"></div>
+      <div class="sidebar-bottom">
+        <button id="btn-export" class="btn btn-full">↓ Xuất JSON</button>
+        <label class="btn btn-full">↑ Nhập JSON<input id="btn-import" type="file" accept="application/json" hidden /></label>
+      </div>
     </aside>
     <main id="main">
       <div id="view-container"></div>
+      <footer id="status-bar"><span id="status-left"></span><span id="status-right"></span></footer>
     </main>
   </div>
   <div id="modal-root" class="modal-root hidden"></div>

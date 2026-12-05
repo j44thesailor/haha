@@ -86,7 +86,8 @@
       dayEvents.slice(0, max).forEach(function (e) {
         const ev = document.createElement("div");
         ev.className = "month-event";
-        ev.style.background = catColor(e.categoryId);
+        ev.style.background = catColor(e.categoryId) + "26";
+        ev.style.borderLeftColor = catColor(e.categoryId);
         ev.textContent = e.title;
         ev.dataset.eventId = e.id;
         list.appendChild(ev);
@@ -202,7 +203,8 @@
         const total = info.columns || 1;
         const ev = document.createElement("div");
         ev.className = "tg-event";
-        ev.style.background = catColor(it.ev.categoryId);
+        ev.style.background = catColor(it.ev.categoryId) + "26";
+        ev.style.borderLeftColor = catColor(it.ev.categoryId);
         ev.style.top = (it.startMin / 60 * HOUR_HEIGHT) + "px";
         ev.style.height = ((it.endMin - it.startMin) / 60 * HOUR_HEIGHT) + "px";
         ev.style.left = (colIdx / total * 100) + "%";

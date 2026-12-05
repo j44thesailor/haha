@@ -6,9 +6,9 @@
   const SCHEMA_VERSION = 1;
 
   const CATEGORIES = [
-    { id: "work", name: "Công việc", color: "#1a73e8" },
-    { id: "personal", name: "Cá nhân", color: "#34a853" },
-    { id: "study", name: "Học tập", color: "#f9ab00" }
+    { id: "work", name: "Công việc", color: "#6ea8ff" },
+    { id: "personal", name: "Cá nhân", color: "#5fe3a1" },
+    { id: "study", name: "Học tập", color: "#ffb86b" }
   ];
 
   let state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
