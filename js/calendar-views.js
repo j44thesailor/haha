@@ -1,0 +1,250 @@
+(function () {
+  "use strict";
+  const Cal = (window.Cal = window.Cal || {});
+
+  const HOUR_HEIGHT = 48;
+  const CATEGORIES = Cal.store.CATEGORIES;
+
+  function catColor(id) {
+    const c = CATEGORIES.find(function (x) { return x.id === id; });
+    return c ? c.color : "#999";
+  }
+
+  function catName(id) {
+    const c = CATEGORIES.find(function (x) { return x.id === id; });
+    return c ? c.name : id;
+  }
+
+  function renderMiniCal(container, state, events) {
+    container.innerHTML = "";
+    const now = new Date();
+    const year = state.currentDate.getFullYear();
+    const month = state.currentDate.getMonth();
+    const first = new Date(year, month, 1);
+    const start = Cal.date.startOfWeek(first);
+    const title = container.querySelector && null;
+    const wrap = document.createElement("div");
+    wrap.className = "mini-cal";
+    const head = document.createElement("div");
+    head.className = "mini-cal-head";
+    const prev = document.createElement("button"); prev.textContent = "‹"; prev.dataset.act = "prev";
+    const next = document.createElement("button"); next.textContent = "›"; next.dataset.act = "next";
+    const t = document.createElement("span"); t.textContent = new Intl.DateTimeFormat("vi-VN", { month: "long", year: "numeric" }).format(state.currentDate);
+    head.appendChild(prev); head.appendChild(t); head.appendChild(next);
+    wrap.appendChild(head);
+
+    const grid = document.createElement("div");
+    grid.className = "mini-grid";
+    const weekdays = ["T2","T3","T4","T5","T6","T7","CN"];
+    weekdays.forEach(function (w) {
+      const h = document.createElement("div"); h.className = "mini-wd"; h.textContent = w; grid.appendChild(h);
+    });
+    for (let i = 0; i < 42; i++) {
+      const d = Cal.date.addDays(start, i);
+      const cell = document.createElement("div");
+      cell.className = "mini-day";
+      if (d.getMonth() !== month) cell.classList.add("other");
+      if (Cal.date.isSameDay(d, now)) cell.classList.add("today");
+      if (Cal.date.isSameDay(d, state.currentDate)) cell.classList.add("selected");
+      cell.textContent = d.getDate();
+      cell.dataset.iso = Cal.date.toISODate(d);
+      grid.appendChild(cell);
+    }
+    wrap.appendChild(grid);
+    container.appendChild(wrap);
+  }
+
+  function renderMonth(container, state, events) {
+    container.innerHTML = "";
+    const year = state.currentDate.getFullYear();
+    const month = state.currentDate.getMonth();
+    const first = new Date(year, month, 1);
+    const start = Cal.date.startOfWeek(first);
+    const grid = document.createElement("div");
+    grid.className = "month-grid";
+    const weekdays = ["Thứ 2","Thứ 3","Thứ 4","Thứ 5","Thứ 6","Thứ 7","Chủ nhật"];
+    weekdays.forEach(function (w) {
+      const h = document.createElement("div"); h.className = "month-wd"; h.textContent = w; grid.appendChild(h);
+    });
+    const hidden = state.hiddenCategories || [];
+    const visibleEvents = events.filter(function (e) { return hidden.indexOf(e.categoryId) === -1; });
+    for (let i = 0; i < 42; i++) {
+      const d = Cal.date.addDays(start, i);
+      const cell = document.createElement("div");
+      cell.className = "month-cell";
+      if (d.getMonth() !== month) cell.classList.add("other-month");
+      if (Cal.date.isSameDay(d, new Date())) cell.classList.add("today");
+      const num = document.createElement("div");
+      num.className = "month-daynum";
+      num.textContent = d.getDate();
+      cell.appendChild(num);
+      const iso = Cal.date.toISODate(d);
+      const dayEvents = visibleEvents.filter(function (e) { return e.date === iso; });
+      const list = document.createElement("div");
+      list.className = "month-events";
+      const max = 3;
+      dayEvents.slice(0, max).forEach(function (e) {
+        const ev = document.createElement("div");
+        ev.className = "month-event";
+        ev.style.background = catColor(e.categoryId);
+        ev.textContent = e.title;
+        ev.dataset.eventId = e.id;
+        list.appendChild(ev);
+      });
+      if (dayEvents.length > max) {
+        const more = document.createElement("div");
+        more.className = "month-more";
+        more.textContent = "+" + (dayEvents.length - max) + " khác";
+        more.dataset.iso = iso;
+        list.appendChild(more);
+      }
+      cell.appendChild(list);
+      cell.dataset.iso = iso;
+      grid.appendChild(cell);
+    }
+    container.appendChild(grid);
+  }
+
+  function layoutOverlaps(items) {
+    // items: array {ev, startMin, endMin}
+    // returns array with column index and total columns
+    const sorted = items.slice().sort(function (a, b) { return a.startMin - b.startMin || a.endMin - b.endMin; });
+    const columns = []; // each column: array of items
+    const itemCol = new Map();
+    sorted.forEach(function (it) {
+      let placed = false;
+      for (let c = 0; c < columns.length; c++) {
+        const col = columns[c];
+        const last = col[col.length - 1];
+        if (!last || last.endMin <= it.startMin) {
+          col.push(it);
+          itemCol.set(it, c);
+          placed = true;
+          break;
+        }
+      }
+      if (!placed) {
+        columns.push([it]);
+        itemCol.set(it, columns.length - 1);
+      }
+    });
+    // compute cluster total columns
+    // simple: total columns = columns.length for items overlapping
+    return { columns: columns.length, itemCol: itemCol };
+  }
+
+  function renderTimeGrid(container, state, events, mode) {
+    container.innerHTML = "";
+    const hidden = state.hiddenCategories || [];
+    const visibleEvents = events.filter(function (e) { return hidden.indexOf(e.categoryId) === -1; });
+    const dates = [];
+    if (mode === "day") {
+      dates.push(state.currentDate);
+    } else {
+      const s = Cal.date.startOfWeek(state.currentDate);
+      for (let i = 0; i < 7; i++) dates.push(Cal.date.addDays(s, i));
+    }
+
+    const wrap = document.createElement("div");
+    wrap.className = "timegrid";
+
+    // header row
+    const header = document.createElement("div");
+    header.className = "tg-header";
+    const corner = document.createElement("div"); corner.className = "tg-corner"; header.appendChild(corner);
+    dates.forEach(function (d) {
+      const h = document.createElement("div");
+      h.className = "tg-dayhead";
+      if (Cal.date.isSameDay(d, new Date())) h.classList.add("today");
+      h.textContent = new Intl.DateTimeFormat("vi-VN", { weekday: "short", day: "numeric", month: "numeric" }).format(d);
+      header.appendChild(h);
+    });
+    wrap.appendChild(header);
+
+    const body = document.createElement("div");
+    body.className = "tg-body";
+
+    // time column
+    const timeCol = document.createElement("div");
+    timeCol.className = "tg-timecol";
+    for (let h = 0; h <= 24; h++) {
+      const t = document.createElement("div");
+      t.className = "tg-tick";
+      t.style.top = (h * HOUR_HEIGHT) + "px";
+      t.textContent = String(h).padStart(2, "0") + ":00";
+      timeCol.appendChild(t);
+    }
+    body.appendChild(timeCol);
+
+    // day columns
+    dates.forEach(function (d) {
+      const col = document.createElement("div");
+      col.className = "tg-daycol";
+      col.dataset.iso = Cal.date.toISODate(d);
+      // hour lines
+      for (let h = 0; h <= 24; h++) {
+        const line = document.createElement("div");
+        line.className = "tg-hourline";
+        line.style.top = (h * HOUR_HEIGHT) + "px";
+        col.appendChild(line);
+      }
+      // events
+      const iso = Cal.date.toISODate(d);
+      const dayEvents = visibleEvents.filter(function (e) { return e.date === iso; });
+      const items = dayEvents.map(function (e) {
+        const s = Cal.date.parseTime(e.start);
+        const en = Cal.date.parseTime(e.end);
+        return { ev: e, startMin: s, endMin: en };
+      });
+      const info = layoutOverlaps(items);
+      items.forEach(function (it) {
+        const colIdx = info.itemCol.get(it);
+        const total = info.columns || 1;
+        const ev = document.createElement("div");
+        ev.className = "tg-event";
+        ev.style.background = catColor(it.ev.categoryId);
+        ev.style.top = (it.startMin / 60 * HOUR_HEIGHT) + "px";
+        ev.style.height = ((it.endMin - it.startMin) / 60 * HOUR_HEIGHT) + "px";
+        ev.style.left = (colIdx / total * 100) + "%";
+        ev.style.width = (100 / total) + "%";
+        const title = document.createElement("div"); title.className = "tg-event-title"; title.textContent = it.ev.title;
+        const time = document.createElement("div"); time.className = "tg-event-time"; time.textContent = it.ev.start + " – " + it.ev.end;
+        ev.appendChild(title); ev.appendChild(time);
+        ev.dataset.eventId = it.ev.id;
+        col.appendChild(ev);
+      });
+      body.appendChild(col);
+    });
+
+    // current time line
+    const now = new Date();
+    const todayIso = Cal.date.toISODate(now);
+    const idxToday = dates.findIndex(function (d) { return Cal.date.toISODate(d) === todayIso; });
+    if (idxToday !== -1) {
+      const line = document.createElement("div");
+      line.className = "tg-nowline";
+      const mins = now.getHours() * 60 + now.getMinutes();
+      line.style.top = (mins / 60 * HOUR_HEIGHT) + "px";
+      // position within that day column: offset timeCol width
+      const leftOffset = (idxToday + 1) * 0; // placeholder
+      // We'll set left via CSS variable on body
+      line.style.left = "calc(" + ((idxToday) / dates.length * 100) + "% + 60px)";
+      line.style.width = "calc(" + (100 / dates.length) + "% - 2px)";
+      body.appendChild(line);
+    }
+
+    wrap.appendChild(body);
+    container.appendChild(wrap);
+  }
+
+  function renderWeek(container, state, events) { renderTimeGrid(container, state, events, "week"); }
+  function renderDay(container, state, events) { renderTimeGrid(container, state, events, "day"); }
+
+  Cal.views = {
+    renderMonth: renderMonth,
+    renderWeek: renderWeek,
+    renderDay: renderDay,
+    renderMiniCal: renderMiniCal,
+    HOUR_HEIGHT: HOUR_HEIGHT
+  };
+})();

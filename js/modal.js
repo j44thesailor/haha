@@ -1,0 +1,196 @@
+(function () {
+  "use strict";
+  const Cal = (window.Cal = window.Cal || {});
+
+  let root = null;
+  let currentEventId = null;
+  let mode = "view"; // 'new' | 'view' | 'edit'
+  let draft = null;
+
+  function ensureRoot() {
+    if (root) return root;
+    root = document.createElement("div");
+    root.id = "modal-root";
+    root.className = "modal-root hidden";
+    document.body.appendChild(root);
+    return root;
+  }
+
+  function close() {
+    if (!root) return;
+    root.classList.add("hidden");
+    root.innerHTML = "";
+    currentEventId = null;
+    mode = "view";
+    draft = null;
+  }
+
+  function openNew(prefill) {
+    mode = "new";
+    currentEventId = null;
+    draft = {
+      title: "",
+      date: prefill.date,
+      start: prefill.start,
+      end: prefill.end,
+      categoryId: "work",
+      description: ""
+    };
+    renderForm();
+  }
+
+  function openView(id) {
+    const ev = Cal.store.allEvents().find(function (e) { return e.id === id; });
+    if (!ev) return;
+    mode = "view";
+    currentEventId = id;
+    draft = Object.assign({}, ev);
+    renderView(ev);
+  }
+
+  function renderView(ev) {
+    ensureRoot();
+    root.classList.remove("hidden");
+    root.innerHTML = "";
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+    backdrop.addEventListener("click", close);
+    const box = document.createElement("div");
+    box.className = "modal-box";
+    const title = document.createElement("h3"); title.textContent = ev.title; box.appendChild(title);
+    const meta = document.createElement("div"); meta.className = "modal-meta";
+    meta.textContent = ev.date + "  " + ev.start + " – " + ev.end; box.appendChild(meta);
+    const cat = document.createElement("div"); cat.className = "modal-cat";
+    const c = Cal.store.CATEGORIES.find(function (x) { return x.id === ev.categoryId; });
+    cat.textContent = c ? c.name : ev.categoryId;
+    if (c) cat.style.color = c.color;
+    box.appendChild(cat);
+    if (ev.description) {
+      const desc = document.createElement("div"); desc.className = "modal-desc"; desc.textContent = ev.description; box.appendChild(desc);
+    }
+    const actions = document.createElement("div"); actions.className = "modal-actions";
+    const editBtn = document.createElement("button"); editBtn.textContent = "Sửa"; editBtn.className = "btn";
+    editBtn.addEventListener("click", function () { mode = "edit"; renderForm(); });
+    const delBtn = document.createElement("button"); delBtn.textContent = "Xóa"; delBtn.className = "btn btn-danger";
+    delBtn.addEventListener("click", function () {
+      if (confirm("Xóa sự kiện này?")) {
+        Cal.store.deleteEvent(currentEventId);
+        close();
+      }
+    });
+    const closeBtn = document.createElement("button"); closeBtn.textContent = "Đóng"; closeBtn.className = "btn";
+    closeBtn.addEventListener("click", close);
+    actions.appendChild(editBtn); actions.appendChild(delBtn); actions.appendChild(closeBtn);
+    box.appendChild(actions);
+    root.appendChild(backdrop); root.appendChild(box);
+  }
+
+  function renderForm() {
+    ensureRoot();
+    root.classList.remove("hidden");
+    root.innerHTML = "";
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+    backdrop.addEventListener("click", close);
+    const box = document.createElement("div");
+    box.className = "modal-box";
+    const h = document.createElement("h3");
+    h.textContent = mode === "new" ? "Sự kiện mới" : "Sửa sự kiện";
+    box.appendChild(h);
+
+    const form = document.createElement("form");
+    form.className = "modal-form";
+    form.noValidate = true;
+
+    function field(labelText, input) {
+      const wrap = document.createElement("div");
+      wrap.className = "form-field";
+      const lab = document.createElement("label"); lab.textContent = labelText;
+      wrap.appendChild(lab);
+      wrap.appendChild(input);
+      const err = document.createElement("div"); err.className = "form-error"; err.dataset.for = input.name;
+      wrap.appendChild(err);
+      return wrap;
+    }
+
+    const titleInput = document.createElement("input");
+    titleInput.type = "text"; titleInput.name = "title"; titleInput.value = draft.title || "";
+    form.appendChild(field("Tiêu đề", titleInput));
+
+    const dateInput = document.createElement("input");
+    dateInput.type = "date"; dateInput.name = "date"; dateInput.value = draft.date;
+    form.appendChild(field("Ngày", dateInput));
+
+    const startInput = document.createElement("input");
+    startInput.type = "time"; startInput.name = "start"; startInput.value = draft.start;
+    form.appendChild(field("Bắt đầu", startInput));
+
+    const endInput = document.createElement("input");
+    endInput.type = "time"; endInput.name = "end"; endInput.value = draft.end;
+    form.appendChild(field("Kết thúc", endInput));
+
+    const catSelect = document.createElement("select");
+    catSelect.name = "categoryId";
+    Cal.store.CATEGORIES.forEach(function (c) {
+      const opt = document.createElement("option");
+      opt.value = c.id; opt.textContent = c.name;
+      if (c.id === draft.categoryId) opt.selected = true;
+      catSelect.appendChild(opt);
+    });
+    form.appendChild(field("Danh mục", catSelect));
+
+    const descInput = document.createElement("textarea");
+    descInput.name = "description"; descInput.value = draft.description || "";
+    form.appendChild(field("Mô tả", descInput));
+
+    const actions = document.createElement("div"); actions.className = "modal-actions";
+    const saveBtn = document.createElement("button"); saveBtn.type = "submit"; saveBtn.textContent = "Lưu"; saveBtn.className = "btn btn-primary";
+    const cancelBtn = document.createElement("button"); cancelBtn.type = "button"; cancelBtn.textContent = "Hủy"; cancelBtn.className = "btn";
+    cancelBtn.addEventListener("click", function () {
+      if (mode === "edit") { mode = "view"; renderView(Cal.store.allEvents().find(function (e) { return e.id === currentEventId; })); }
+      else close();
+    });
+    actions.appendChild(saveBtn); actions.appendChild(cancelBtn);
+    form.appendChild(actions);
+
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      // clear errors
+      form.querySelectorAll(".form-error").forEach(function (el) { el.textContent = ""; });
+      const title = titleInput.value.trim();
+      const date = dateInput.value;
+      const start = startInput.value;
+      const end = endInput.value;
+      const categoryId = catSelect.value;
+      const description = descInput.value;
+      let ok = true;
+      if (!title) { form.querySelector('[data-for="title"]').textContent = "Tiêu đề không được để trống"; ok = false; }
+      const sMin = Cal.date.parseTime(start);
+      const eMin = Cal.date.parseTime(end);
+      if (sMin === null) { form.querySelector('[data-for="start"]').textContent = "Giờ bắt đầu không hợp lệ"; ok = false; }
+      if (eMin === null) { form.querySelector('[data-for="end"]').textContent = "Giờ kết thúc không hợp lệ"; ok = false; }
+      if (sMin !== null && eMin !== null && eMin <= sMin) { form.querySelector('[data-for="end"]').textContent = "Giờ kết thúc phải sau giờ bắt đầu"; ok = false; }
+      if (!Cal.date.parseISODate(date)) { form.querySelector('[data-for="date"]').textContent = "Ngày không hợp lệ"; ok = false; }
+      if (!ok) return;
+      const data = { title: title, date: date, start: start, end: end, categoryId: categoryId, description: description };
+      if (mode === "new") {
+        Cal.store.createEvent(data);
+      } else {
+        Cal.store.updateEvent(currentEventId, data);
+      }
+      close();
+    });
+
+    box.appendChild(form);
+    root.appendChild(backdrop); root.appendChild(box);
+
+    // keyboard
+    root.onkeydown = function (e) { if (e.key === "Escape") close(); };
+  }
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && root && !root.classList.contains("hidden")) close();
+  });
+
+  Cal.modal = { openNew: openNew, openView: openView, close: close };
+})();

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lịch Google Clone</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header id="app-header">
+    <button id="btn-sidebar" class="icon-btn" title="Thu gọn sidebar">☰</button>
+    <button id="btn-today" class="btn">Hôm nay</button>
+    <button id="btn-prev" class="icon-btn">‹</button>
+    <button id="btn-next" class="icon-btn">›</button>
+    <h1 id="period-title"></h1>
+    <div class="view-switch">
+      <button data-view="month" class="active">Tháng</button>
+      <button data-view="week">Tuần</button>
+      <button data-view="day">Ngày</button>
+    </div>
+    <div class="header-actions">
+      <button id="btn-export" class="btn">Xuất</button>
+      <label class="btn">Nhập<input id="btn-import" type="file" accept="application/json" hidden /></label>
+    </div>
+  </header>
+  <div id="app-body">
+    <aside id="sidebar">
+      <div id="mini-cal"></div>
+      <div id="category-filters" class="cat-filters"></div>
+    </aside>
+    <main id="main">
+      <div id="view-container"></div>
+    </main>
+  </div>
+  <div id="modal-root" class="modal-root hidden"></div>
+
+  <script defer src="js/date.js"></script>
+  <script defer src="js/store.js"></script>
+  <script defer src="js/calendar-views.js"></script>
+  <script defer src="js/modal.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>

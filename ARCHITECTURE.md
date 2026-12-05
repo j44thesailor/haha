@@ -1,0 +1,32 @@
+# Architecture
+
+## Module map and dependency direction
+- `js/date.js` — pure date helpers. No dependencies. Exposes `Cal.date`.
+- `js/store.js` — sole localStorage access. Depends on `Cal.date`. Exposes `Cal.store`.
+- `js/calendar-views.js` — pure render functions. Depends on `Cal.date`, `Cal.store.CATEGORIES`. Exposes `Cal.views`.
+- `js/modal.js` — modal UI. Depends on `Cal.store`, `Cal.date`. Exposes `Cal.modal`.
+- `js/app.js` — UI state, listeners, wiring. Depends on all above.
+
+Dependency direction: date ← store ← views/modal ← app.
+
+## Data flow
+action (user) → Cal.store mutation → save() → notify() → subscribers (app renderAll) → views render into DOM.
+
+## Data schema
+localStorage key `calendar.v1` = { schemaVersion:1, events:[], settings:{ hiddenCategories, sidebarCollapsed } }.
+Event: { id, title, date:"YYYY-MM-DD", start:"HH:mm", end:"HH:mm", categoryId, description, createdAt, updatedAt }.
+Categories defined in store.js.
+
+Migration: when schemaVersion increases, add a migrate() branch in store.js that transforms old data to new shape and bumps version. Keep backward compat.
+
+## Guides
+- Add a view: add renderX in calendar-views.js, add case in app.js renderAll and view switcher.
+- Add a category: add to CATEGORIES in store.js.
+- Add an event field: update Event shape, validateEvent, createEvent/updateEvent, modal form.
+- Add recurring events: store repeating rule on event; expand in eventsForDate/eventsInRange; views unchanged.
+
+## Rules
+- Only store.js touches localStorage.
+- Render functions are pure: no storage access, no side effects.
+- User text rendered via textContent only.
+- Never parse "YYYY-MM-DD" with new Date(str); use Cal.date helpers.
