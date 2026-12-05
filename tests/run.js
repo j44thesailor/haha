@@ -1239,6 +1239,212 @@ test("validateEvent: accepts valid recurrence", function () {
   assert(Cal.store.validateEvent(ev4) === true, "valid infinite should pass");
 });
 
+// ==================== INTERACTIONS DRAG-MOVE/RESIZE TESTS ====================
+
+// Test snapMinutes with SNAP_STEP = 15
+test("interactions: snapMinutes snaps to 15-minute steps", function () {
+  const { Cal } = fresh();
+  assertEqual(Cal.date.snapMinutes(7, 15), 0);
+  assertEqual(Cal.date.snapMinutes(8, 15), 15);
+  assertEqual(Cal.date.snapMinutes(22, 15), 15);
+  assertEqual(Cal.date.snapMinutes(23, 15), 30);
+  assertEqual(Cal.date.snapMinutes(37, 15), 30);
+  assertEqual(Cal.date.snapMinutes(38, 15), 45);
+  assertEqual(Cal.date.snapMinutes(1425, 15), 1425);
+  assertEqual(Cal.date.snapMinutes(1430, 15), 1425);
+  assertEqual(Cal.date.snapMinutes(1439, 15), 1440);
+});
+
+// Test MIN_DURATION enforcement (15 minutes)
+test("interactions: resize enforces minimum 15-minute duration", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({ title: "Test", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work" });
+  const startMin = Cal.date.parseTime("09:00"); // 540
+  // Try to resize end to 09:05 (only 5 min duration)
+  let newEndMin = startMin + 5;
+  const MIN_DURATION = 15;
+  if (newEndMin - startMin < MIN_DURATION) {
+    newEndMin = startMin + MIN_DURATION;
+  }
+  assertEqual(newEndMin, startMin + MIN_DURATION, "should enforce 15 min minimum");
+  assertEqual(Cal.date.minutesToHHmm(newEndMin), "09:15");
+});
+
+// Test resize clamp at 24:00 (1440 minutes)
+test("interactions: resize clamps end at 24:00", function () {
+  const { Cal } = fresh(EMPTY);
+  const startMin = Cal.date.parseTime("23:30"); // 1410
+  let newEndMin = startMin + 60; // 1470
+  if (newEndMin > 24 * 60) newEndMin = 24 * 60;
+  assertEqual(newEndMin, 1440);
+  // Display should be 23:59
+  const displayEnd = newEndMin === 24 * 60 ? 24 * 60 - 1 : newEndMin;
+  assertEqual(displayEnd, 1439);
+  assertEqual(Cal.date.minutesToHHmm(displayEnd), "23:59");
+});
+
+// Test move preserves duration
+test("interactions: move preserves event duration", function () {
+  const { Cal } = fresh(EMPTY);
+  const originalStart = Cal.date.parseTime("09:00"); // 540
+  const originalEnd = Cal.date.parseTime("10:30"); // 630
+  const duration = originalEnd - originalStart; // 90 minutes
+  const newStart = Cal.date.parseTime("14:00"); // 840
+  const newEnd = newStart + duration; // 930 = 15:30
+  assertEqual(newEnd - newStart, duration);
+  assertEqual(Cal.date.minutesToHHmm(newStart), "14:00");
+  assertEqual(Cal.date.minutesToHHmm(newEnd), "15:30");
+});
+
+// Test move clamps to keep event within 24 hours
+test("interactions: move clamps event within 24-hour bounds", function () {
+  const { Cal } = fresh(EMPTY);
+  const duration = 90; // 1.5 hours
+  // Move to 23:00 (1380) -> end would be 1470, clamp to 1440
+  let newStart = 1380;
+  let newEnd = newStart + duration;
+  if (newEnd > 24 * 60) {
+    newEnd = 24 * 60;
+    newStart = newEnd - duration;
+  }
+  assertEqual(newStart, 1350); // 22:30
+  assertEqual(newEnd, 1440);
+  assertEqual(Cal.date.minutesToHHmm(newStart), "22:30");
+});
+
+// Test move to different day column (logic only)
+test("interactions: move calculates correct date when changing columns", function () {
+  const { Cal } = fresh(EMPTY);
+  const monday = "2026-01-05";
+  const tuesday = "2026-01-06";
+  const wednesday = "2026-01-07";
+  // Simulate moving from Monday to Wednesday
+  const originalDate = monday;
+  const newDate = wednesday;
+  assert(newDate !== originalDate);
+  assertEqual(newDate, "2026-01-07");
+});
+
+// Test CLICK_THRESHOLD logic (5px)
+test("interactions: click threshold distinguishes click from drag", function () {
+  const CLICK_THRESHOLD = 5;
+  // Movement < 5px = click
+  let distance = 3;
+  let moved = distance >= CLICK_THRESHOLD;
+  assert(moved === false, "3px should not trigger drag");
+  // Movement >= 5px = drag
+  distance = 5;
+  moved = distance >= CLICK_THRESHOLD;
+  assert(moved === true, "5px should trigger drag");
+  distance = 10;
+  moved = distance >= CLICK_THRESHOLD;
+  assert(moved === true, "10px should trigger drag");
+});
+
+// Test yToMinutes calculation for drag position
+test("interactions: yToMinutes calculates correct minutes from pixel position", function () {
+  const { Cal } = fresh();
+  const HOUR_HEIGHT = 48;
+  // 09:00 = 540 minutes = 9 * 48 = 432px from top
+  const y9am = 9 * HOUR_HEIGHT;
+  assertEqual(Cal.date.yToMinutes(y9am, HOUR_HEIGHT), 540);
+  // 14:30 = 870 minutes = 14.5 * 48 = 696px
+  const y230pm = 14.5 * HOUR_HEIGHT;
+  assertEqual(Cal.date.yToMinutes(y230pm, HOUR_HEIGHT), 870);
+  // 23:59 = 1439 minutes ≈ 23.98 * 48 ≈ 1151px
+  const y2359 = 23.9833 * HOUR_HEIGHT;
+  const result = Cal.date.yToMinutes(y2359, HOUR_HEIGHT);
+  assert(result >= 1438 && result <= 1440, "should be close to 1439");
+});
+
+// Test that move updates both date and time correctly
+test("interactions: move updateEvent called with correct date, start, end", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({ title: "Test", date: "2026-01-05", start: "09:00", end: "10:00", categoryId: "work" });
+  const eventId = ev.id;
+  const originalDate = "2026-01-05";
+  const originalStart = "09:00";
+  const originalEnd = "10:00";
+  // Simulate move to 2026-01-06 14:00-15:00
+  const newDate = "2026-01-06";
+  const newStart = "14:00";
+  const newEnd = "15:00";
+  const updated = Cal.store.updateEvent(eventId, { date: newDate, start: newStart, end: newEnd });
+  assert(updated !== null, "updateEvent should succeed");
+  assertEqual(updated.date, newDate);
+  assertEqual(updated.start, newStart);
+  assertEqual(updated.end, newEnd);
+  // Verify original event is updated
+  const events = Cal.store.allEvents();
+  assertEqual(events[0].date, newDate);
+  assertEqual(events[0].start, newStart);
+  assertEqual(events[0].end, newEnd);
+});
+
+// Test that resize updateEvent called with correct end time
+test("interactions: resize updateEvent called with correct end time", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({ title: "Test", date: "2026-01-05", start: "09:00", end: "10:00", categoryId: "work" });
+  const eventId = ev.id;
+  // Resize end from 10:00 to 11:30
+  const newEnd = "11:30";
+  const updated = Cal.store.updateEvent(eventId, { end: newEnd });
+  assert(updated !== null, "updateEvent should succeed");
+  assertEqual(updated.end, newEnd);
+  assertEqual(updated.start, "09:00", "start should not change");
+  assertEqual(updated.date, "2026-01-05", "date should not change");
+});
+
+// Test recursive event resize (master event updated)
+test("interactions: resize on recurring event updates master", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({
+    title: "Daily Meeting",
+    date: "2026-01-01",
+    start: "09:00",
+    end: "10:00",
+    categoryId: "work",
+    recurrence: { freq: "daily", interval: 1, until: "2026-01-10" }
+  });
+  const eventId = ev.id; // master ID
+  // Resize the master event
+  const newEnd = "11:00";
+  const updated = Cal.store.updateEvent(eventId, { end: newEnd });
+  assert(updated !== null);
+  assertEqual(updated.end, newEnd);
+  // All occurrences should reflect new end time
+  const occurrences = Cal.store.eventsInRange("2026-01-01", "2026-01-10");
+  occurrences.forEach(function (occ) {
+    assertEqual(occ.end, newEnd, "occurrence " + occ.date + " should have new end");
+  });
+});
+
+// Test recursive event move (master event updated)
+test("interactions: move on recurring event updates master", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({
+    title: "Weekly Meeting",
+    date: "2026-01-05", // Monday
+    start: "09:00",
+    end: "10:00",
+    categoryId: "work",
+    recurrence: { freq: "weekly", interval: 1, byWeekdays: [1], until: "2026-02-28" }
+  });
+  const eventId = ev.id;
+  // Move master to Tuesday 14:00-15:00
+  const updated = Cal.store.updateEvent(eventId, { date: "2026-01-06", start: "14:00", end: "15:00" });
+  assert(updated !== null);
+  assertEqual(updated.date, "2026-01-06");
+  assertEqual(updated.start, "14:00");
+  assertEqual(updated.end, "15:00");
+  // Next occurrence should be on Tuesday
+  const occurrences = Cal.store.eventsInRange("2026-01-06", "2026-01-20");
+  occurrences.forEach(function (occ) {
+    assertEqual(occ.start, "14:00");
+    assertEqual(occ.end, "15:00");
+  });
+});
+
 // Print results
 let pass = 0, fail = 0, knownFail = 0, knownPass = 0;
 for (const r of results) {

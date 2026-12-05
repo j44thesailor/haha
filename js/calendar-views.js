@@ -272,6 +272,9 @@
           const title = document.createElement("div"); title.className = "tg-event-title"; title.textContent = (it.ev.recurrence ? "↻ " : "") + it.ev.title;
           const time = document.createElement("div"); time.className = "tg-event-time"; time.textContent = it.ev.start + " – " + it.ev.end;
           ev.appendChild(title); ev.appendChild(time);
+          const resizeHandle = document.createElement("div");
+          resizeHandle.className = "tg-resize-handle";
+          ev.appendChild(resizeHandle);
           ev.dataset.eventId = it.ev.masterId || it.ev.id;
           ev.dataset.occDate = it.ev.date;
           col.appendChild(ev);

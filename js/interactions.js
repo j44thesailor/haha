@@ -172,7 +172,21 @@
     if (e.button !== 0) return;
 
     const target = e.target;
-    if (target.closest(".tg-event") || target.closest(".tg-nowline") || target.closest(".tg-timecol")) return;
+    const resizeHandle = target.closest(".tg-resize-handle");
+    const eventEl = target.closest(".tg-event");
+
+    if (resizeHandle) {
+      e.stopPropagation();
+      beginResizeDrag(e, resizeHandle.parentElement);
+      return;
+    }
+
+    if (eventEl) {
+      beginMoveDrag(e, eventEl);
+      return;
+    }
+
+    if (target.closest(".tg-nowline") || target.closest(".tg-timecol")) return;
 
     const colEl = getDayColFromPoint(e.clientX, e.clientY);
     if (!colEl) return;
@@ -189,43 +203,43 @@
     };
 
     if (potentialDrag.isTouch) {
-    const onTempMove = function (ev) {
-      if (!potentialDrag) { removeTemp(); return; }
-      const dx = ev.clientX - potentialDrag.startX;
-      const dy = ev.clientY - potentialDrag.startY;
-      const distance = Math.sqrt(dx * dx + dy * dy);
-      if (distance > LONG_PRESS_MOVE_THRESHOLD) {
+      const onTempMove = function (ev) {
+        if (!potentialDrag) { removeTemp(); return; }
+        const dx = ev.clientX - potentialDrag.startX;
+        const dy = ev.clientY - potentialDrag.startY;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        if (distance > LONG_PRESS_MOVE_THRESHOLD) {
+          if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+          removeTemp();
+          potentialDrag = null;
+        }
+      };
+      const onTempUp = function () {
         if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
         removeTemp();
         potentialDrag = null;
+      };
+      const onTempCancel = onTempUp;
+      function removeTemp() {
+        document.removeEventListener("pointermove", onTempMove);
+        document.removeEventListener("pointerup", onTempUp);
+        document.removeEventListener("pointercancel", onTempCancel);
       }
-    };
-    const onTempUp = function () {
-      if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
-      removeTemp();
-      potentialDrag = null;
-    };
-    const onTempCancel = onTempUp;
-    function removeTemp() {
-      document.removeEventListener("pointermove", onTempMove);
-      document.removeEventListener("pointerup", onTempUp);
-      document.removeEventListener("pointercancel", onTempCancel);
-    }
-    potentialDrag._removeTemp = removeTemp;
-    document.addEventListener("pointermove", onTempMove);
-    document.addEventListener("pointerup", onTempUp);
-    document.addEventListener("pointercancel", onTempCancel);
+      potentialDrag._removeTemp = removeTemp;
+      document.addEventListener("pointermove", onTempMove);
+      document.addEventListener("pointerup", onTempUp);
+      document.addEventListener("pointercancel", onTempCancel);
 
-    longPressTimer = setTimeout(function () {
-      if (!potentialDrag) return;
-      potentialDrag.longPressTriggered = true;
-      navigator.vibrate?.(10);
-      if (potentialDrag._removeTemp) potentialDrag._removeTemp();
+      longPressTimer = setTimeout(function () {
+        if (!potentialDrag) return;
+        potentialDrag.longPressTriggered = true;
+        navigator.vibrate?.(10);
+        if (potentialDrag._removeTemp) potentialDrag._removeTemp();
+        beginDrag(e);
+      }, LONG_PRESS_MS);
+    } else {
       beginDrag(e);
-    }, LONG_PRESS_MS);
-  } else {
-    beginDrag(e);
-  }
+    }
   }
 
   function beginDrag(e) {
@@ -240,6 +254,7 @@
     const snappedStart = Cal.date.snapMinutes(startMin, SNAP_STEP);
 
     dragState = {
+      type: "create",
       colEl: colEl,
       date: colEl.dataset.iso,
       anchorMin: snappedStart,
@@ -267,6 +282,109 @@
     }
 
     potentialDrag = null;
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  }
+
+  function beginResizeDrag(e, eventEl) {
+    const colEl = eventEl.closest(".tg-daycol");
+    if (!colEl) return;
+
+    const eventRect = eventEl.getBoundingClientRect();
+    const startMin = Cal.date.parseTime(eventEl.querySelector(".tg-event-time").textContent.split(" \u2013 ")[0]);
+    const endMin = Cal.date.parseTime(eventEl.querySelector(".tg-event-time").textContent.split(" \u2013 ")[1]);
+    const eventId = eventEl.dataset.eventId;
+    const occDate = eventEl.dataset.occDate;
+
+    dragState = {
+      type: "resize",
+      colEl: colEl,
+      eventEl: eventEl,
+      eventId: eventId,
+      occDate: occDate,
+      date: colEl.dataset.iso,
+      originalStartMin: startMin,
+      originalEndMin: endMin,
+      anchorMin: endMin,
+      currentMin: endMin,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      moved: false,
+      eventTop: parseFloat(eventEl.style.top) || 0,
+      eventHeight: parseFloat(eventEl.style.height) || 0
+    };
+
+    e.target.setPointerCapture(e.pointerId);
+    document.addEventListener("pointermove", onPointerMove);
+    document.addEventListener("pointerup", onPointerUp);
+    document.addEventListener("pointercancel", onPointerCancel);
+    document.addEventListener("keydown", onKeyDown);
+
+    document.body.style.userSelect = "none";
+
+    if (e.pointerType === "touch") {
+      touchMoveHandler = function (te) {
+        te.preventDefault();
+      };
+      document.addEventListener("touchmove", touchMoveHandler, { passive: false });
+    }
+
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  }
+
+  function beginMoveDrag(e, eventEl) {
+    const colEl = eventEl.closest(".tg-daycol");
+    if (!colEl) return;
+
+    const eventRect = eventEl.getBoundingClientRect();
+    const timeText = eventEl.querySelector(".tg-event-time").textContent;
+    const startMin = Cal.date.parseTime(timeText.split(" \u2013 ")[0]);
+    const endMin = Cal.date.parseTime(timeText.split(" \u2013 ")[1]);
+    const duration = endMin - startMin;
+    const eventId = eventEl.dataset.eventId;
+    const occDate = eventEl.dataset.occDate;
+
+    dragState = {
+      type: "move",
+      colEl: colEl,
+      eventEl: eventEl,
+      eventId: eventId,
+      occDate: occDate,
+      date: colEl.dataset.iso,
+      originalDate: colEl.dataset.iso,
+      originalStartMin: startMin,
+      originalEndMin: endMin,
+      duration: duration,
+      anchorMin: startMin,
+      currentMin: startMin,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      moved: false,
+      eventTop: parseFloat(eventEl.style.top) || 0,
+      eventLeft: parseFloat(eventEl.style.left) || 0,
+      eventWidth: parseFloat(eventEl.style.width) || 0
+    };
+
+    e.target.setPointerCapture(e.pointerId);
+    document.addEventListener("pointermove", onPointerMove);
+    document.addEventListener("pointerup", onPointerUp);
+    document.addEventListener("pointercancel", onPointerCancel);
+    document.addEventListener("keydown", onKeyDown);
+
+    document.body.style.userSelect = "none";
+
+    if (e.pointerType === "touch") {
+      touchMoveHandler = function (te) {
+        te.preventDefault();
+      };
+      document.addEventListener("touchmove", touchMoveHandler, { passive: false });
+    }
+
     if (longPressTimer) {
       clearTimeout(longPressTimer);
       longPressTimer = null;
@@ -302,6 +420,18 @@
 
     lastPointerY = e.clientY;
 
+    if (dragState.type === "create") {
+      handleCreateMove(e);
+    } else if (dragState.type === "resize") {
+      handleResizeMove(e);
+    } else if (dragState.type === "move") {
+      handleEventMove(e);
+    }
+
+    startAutoScroll(dragState.colEl, e.clientY);
+  }
+
+  function handleCreateMove(e) {
     const colEl = dragState.colEl;
     let currentMin = getMinutesFromY(colEl, e.clientY);
     currentMin = Cal.date.snapMinutes(currentMin, SNAP_STEP);
@@ -324,7 +454,68 @@
     const finalEnd = Math.max(dragState.anchorMin, dragState.currentMin);
 
     updateGhost(finalStart, finalEnd);
-    startAutoScroll(colEl, e.clientY);
+  }
+
+  function handleResizeMove(e) {
+    const colEl = dragState.colEl;
+    let currentMin = getMinutesFromY(colEl, e.clientY);
+    currentMin = Cal.date.snapMinutes(currentMin, SNAP_STEP);
+    currentMin = Math.max(0, Math.min(24 * 60, currentMin));
+
+    const newEndMin = currentMin;
+    const startMin = dragState.originalStartMin;
+
+    let finalEndMin = newEndMin;
+    if (finalEndMin - startMin < MIN_DURATION) {
+      finalEndMin = startMin + MIN_DURATION;
+    }
+    if (finalEndMin > 24 * 60) finalEndMin = 24 * 60;
+
+    dragState.currentMin = finalEndMin;
+
+    const pxPerHour = getPxPerHour();
+    const newTop = startMin / 60 * pxPerHour;
+    const newHeight = Math.max(MIN_DURATION / 60 * pxPerHour, (finalEndMin - startMin) / 60 * pxPerHour);
+
+    dragState.eventEl.style.top = newTop + "px";
+    dragState.eventEl.style.height = newHeight + "px";
+  }
+
+  function handleEventMove(e) {
+    const body = document.querySelector(".tg-body");
+    if (!body) return;
+
+    const colEls = body.querySelectorAll(".tg-daycol");
+    let targetCol = null;
+    for (const col of colEls) {
+      const rect = col.getBoundingClientRect();
+      if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+        targetCol = col;
+        break;
+      }
+    }
+
+    if (!targetCol) targetCol = dragState.colEl;
+
+    let currentMin = getMinutesFromY(targetCol, e.clientY);
+    currentMin = Cal.date.snapMinutes(currentMin, SNAP_STEP);
+    currentMin = Math.max(0, Math.min(24 * 60 - dragState.duration, currentMin));
+
+    const newStartMin = currentMin;
+    const newEndMin = newStartMin + dragState.duration;
+
+    dragState.currentMin = newStartMin;
+    dragState.date = targetCol.dataset.iso;
+
+    const pxPerHour = getPxPerHour();
+    const newTop = newStartMin / 60 * pxPerHour;
+
+    if (targetCol !== dragState.colEl) {
+      targetCol.appendChild(dragState.eventEl);
+      dragState.colEl = targetCol;
+    }
+
+    dragState.eventEl.style.top = newTop + "px";
   }
 
   function onPointerUp(e) {
@@ -336,6 +527,16 @@
     e.target.releasePointerCapture(e.pointerId);
     stopAutoScroll();
 
+    if (dragState.type === "create") {
+      handleCreateUp(e);
+    } else if (dragState.type === "resize") {
+      handleResizeUp(e);
+    } else if (dragState.type === "move") {
+      handleMoveUp(e);
+    }
+  }
+
+  function handleCreateUp(e) {
     const colEl = dragState.colEl;
     const anchorMin = dragState.anchorMin;
     const currentMin = dragState.currentMin;
@@ -369,6 +570,62 @@
         ev.preventDefault();
       }, { capture: true, once: true });
     }, 0);
+  }
+
+  function handleResizeUp(e) {
+    const eventId = dragState.eventId;
+    const occDate = dragState.occDate;
+    const newEndMin = dragState.currentMin;
+    const startMin = dragState.originalStartMin;
+
+    let finalEndMin = newEndMin;
+    if (finalEndMin - startMin < MIN_DURATION) {
+      finalEndMin = startMin + MIN_DURATION;
+    }
+    if (finalEndMin > 24 * 60) finalEndMin = 24 * 60;
+
+    const newStart = Cal.date.minutesToHHmm(startMin);
+    const newEnd = Cal.date.minutesToHHmm(finalEndMin === 24 * 60 ? 24 * 60 - 1 : finalEndMin);
+
+    const moved = dragState.moved;
+    cleanup();
+
+    if (moved) {
+      Cal.store.updateEvent(eventId, { end: newEnd });
+      setTimeout(function () {
+        window.addEventListener("click", function swallowClick(ev) {
+          ev.stopPropagation();
+          ev.preventDefault();
+        }, { capture: true, once: true });
+      }, 0);
+    }
+  }
+
+  function handleMoveUp(e) {
+    const eventId = dragState.eventId;
+    const occDate = dragState.occDate;
+    const newDate = dragState.date;
+    const newStartMin = dragState.currentMin;
+    const newEndMin = newStartMin + dragState.duration;
+
+    const newStart = Cal.date.minutesToHHmm(newStartMin);
+    const newEnd = Cal.date.minutesToHHmm(newEndMin === 24 * 60 ? 24 * 60 - 1 : newEndMin);
+
+    const moved = dragState.moved;
+    const dateChanged = newDate !== dragState.originalDate;
+    const timeChanged = newStartMin !== dragState.originalStartMin;
+
+    cleanup();
+
+    if (moved || dateChanged || timeChanged) {
+      Cal.store.updateEvent(eventId, { date: newDate, start: newStart, end: newEnd });
+      setTimeout(function () {
+        window.addEventListener("click", function swallowClick(ev) {
+          ev.stopPropagation();
+          ev.preventDefault();
+        }, { capture: true, once: true });
+      }, 0);
+    }
   }
 
   function onPointerCancel(e) {
