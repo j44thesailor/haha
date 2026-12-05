@@ -27,7 +27,23 @@
 
   function renderAll() {
     const container = document.getElementById("view-container");
-    const events = Cal.store.allEvents();
+    let rangeStartISO, rangeEndISO;
+    if (state.view === "month") {
+      const year = state.currentDate.getFullYear();
+      const month = state.currentDate.getMonth();
+      const first = new Date(year, month, 1);
+      const start = Cal.date.startOfWeek(first);
+      rangeStartISO = Cal.date.toISODate(start);
+      rangeEndISO = Cal.date.toISODate(Cal.date.addDays(start, 41));
+    } else if (state.view === "week") {
+      const start = Cal.date.startOfWeek(state.currentDate);
+      rangeStartISO = Cal.date.toISODate(start);
+      rangeEndISO = Cal.date.toISODate(Cal.date.addDays(start, 6));
+    } else {
+      rangeStartISO = Cal.date.toISODate(state.currentDate);
+      rangeEndISO = rangeStartISO;
+    }
+    const events = Cal.store.eventsInRange(rangeStartISO, rangeEndISO);
     const keepScroll = state.view === "week" || state.view === "day";
     const bodyOld = document.querySelector(".tg-body");
     const savedScrollTop = keepScroll && bodyOld ? bodyOld.scrollTop : null;
@@ -189,12 +205,13 @@
 
     Cal.interactions.init();
 
-const bannerMsg = Cal.store.getBanner();
+    const bannerMsg = Cal.store.getBanner();
     if (bannerMsg !== null) {
       Cal.toast.show(bannerMsg, { type: "error", timeout: 0 });
     }
 
     renderAll();
+    scrollTo8();
     // current time line update (60s): chỉ di chuyển .tg-nowline, không render lại toàn bộ.
     // qua nửa đêm thì renderAll 1 lần để cập nhật "hôm nay" ở mọi view.
     let lastDayIso = Cal.date.toISODate(new Date());

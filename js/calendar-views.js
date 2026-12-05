@@ -87,8 +87,9 @@
         ev.className = "month-event";
         ev.style.background = catColor(e.categoryId) + "26";
         ev.style.borderLeftColor = catColor(e.categoryId);
-        ev.textContent = e.title;
-        ev.dataset.eventId = e.id;
+        const titleText = (e.recurrence ? "↻ " : "") + e.title;
+        ev.textContent = titleText;
+        ev.dataset.eventId = e.masterId || e.id;
         ev.dataset.occDate = e.date;
         list.appendChild(ev);
       });
@@ -257,24 +258,24 @@
         return { ev: e, startMin: s, endMin: en };
       });
       const info = layoutOverlaps(items);
-      items.forEach(function (it) {
-        const colIdx = info.itemCol.get(it);
-        const total = info.itemTotalCols.get(it) || 1;
-        const ev = document.createElement("div");
-        ev.className = "tg-event";
-        ev.style.background = catColor(it.ev.categoryId) + "26";
-        ev.style.borderLeftColor = catColor(it.ev.categoryId);
-        ev.style.top = (it.startMin / 60 * HOUR_HEIGHT) + "px";
-        ev.style.height = ((it.endMin - it.startMin) / 60 * HOUR_HEIGHT) + "px";
-        ev.style.left = (colIdx / total * 100) + "%";
-        ev.style.width = (100 / total) + "%";
-        const title = document.createElement("div"); title.className = "tg-event-title"; title.textContent = it.ev.title;
-        const time = document.createElement("div"); time.className = "tg-event-time"; time.textContent = it.ev.start + " – " + it.ev.end;
-        ev.appendChild(title); ev.appendChild(time);
-        ev.dataset.eventId = it.ev.id;
-        ev.dataset.occDate = it.ev.date;
-        col.appendChild(ev);
-      });
+        items.forEach(function (it) {
+          const colIdx = info.itemCol.get(it);
+          const total = info.itemTotalCols.get(it) || 1;
+          const ev = document.createElement("div");
+          ev.className = "tg-event";
+          ev.style.background = catColor(it.ev.categoryId) + "26";
+          ev.style.borderLeftColor = catColor(it.ev.categoryId);
+          ev.style.top = (it.startMin / 60 * HOUR_HEIGHT) + "px";
+          ev.style.height = ((it.endMin - it.startMin) / 60 * HOUR_HEIGHT) + "px";
+          ev.style.left = (colIdx / total * 100) + "%";
+          ev.style.width = (100 / total) + "%";
+          const title = document.createElement("div"); title.className = "tg-event-title"; title.textContent = (it.ev.recurrence ? "↻ " : "") + it.ev.title;
+          const time = document.createElement("div"); time.className = "tg-event-time"; time.textContent = it.ev.start + " – " + it.ev.end;
+          ev.appendChild(title); ev.appendChild(time);
+          ev.dataset.eventId = it.ev.masterId || it.ev.id;
+          ev.dataset.occDate = it.ev.date;
+          col.appendChild(ev);
+        });
       grid.appendChild(col);
     });
 

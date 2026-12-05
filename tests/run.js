@@ -967,6 +967,278 @@ test("store: subscribe/notifiy works", function () {
   assert(notified === false, "should not notify after unsubscribe");
 });
 
+// ==================== RECURRENCE TESTS ====================
+
+// Recurrence daily with interval: 1 and interval: 3 with until
+test("recurrence: daily interval:1 with until returns correct occurrences", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({
+    title: "Daily Event",
+    date: "2026-01-01",
+    start: "09:00",
+    end: "10:00",
+    categoryId: "work",
+    recurrence: { freq: "daily", interval: 1, until: "2026-01-10" }
+  });
+  const events = Cal.store.eventsInRange("2026-01-01", "2026-01-10");
+  assertEqual(events.length, 10, "should have 10 occurrences (Jan 1-10)");
+  events.forEach(function (e, i) {
+    assertEqual(e.date, "2026-01-" + String(i + 1).padStart(2, "0"), "occurrence " + (i + 1) + " date");
+    assertEqual(e.masterId, ev.id, "masterId should match");
+    assert(e.isOccurrence === true, "should be marked as occurrence");
+  });
+});
+
+test("recurrence: daily interval:3 with until returns correct occurrences", function () {
+  const { Cal } = fresh(EMPTY);
+  Cal.store.createEvent({
+    title: "Every 3 Days",
+    date: "2026-01-01",
+    start: "09:00",
+    end: "10:00",
+    categoryId: "work",
+    recurrence: { freq: "daily", interval: 3, until: "2026-01-31" }
+  });
+  const events = Cal.store.eventsInRange("2026-01-01", "2026-01-31");
+  // Jan 1, 4, 7, 10, 13, 16, 19, 22, 25, 28, 31 = 11 occurrences
+  assertEqual(events.length, 11, "should have 11 occurrences");
+  const expectedDates = ["2026-01-01", "2026-01-04", "2026-01-07", "2026-01-10", "2026-01-13", "2026-01-16", "2026-01-19", "2026-01-22", "2026-01-25", "2026-01-28", "2026-01-31"];
+  events.forEach(function (e, i) {
+    assertEqual(e.date, expectedDates[i], "occurrence " + (i + 1) + " date");
+  });
+});
+
+// Recurrence weekly with byWeekdays: [1, 3, 5] and interval: 2
+test("recurrence: weekly byWeekdays [1,3,5] interval:2 returns correct weekdays and skips odd weeks", function () {
+  const { Cal } = fresh(EMPTY);
+  // 2026-01-01 is Thursday. Let's use a Monday start for clearer test.
+  // 2026-01-05 is Monday. byWeekdays: [1,3,5] = Mon, Wed, Fri. interval:2 = every 2 weeks.
+  Cal.store.createEvent({
+    title: "Mon/Wed/Fri every 2 weeks",
+    date: "2026-01-05", // Monday
+    start: "09:00",
+    end: "10:00",
+    categoryId: "work",
+    recurrence: { freq: "weekly", interval: 2, byWeekdays: [1, 3, 5], until: "2026-02-28" }
+  });
+  const events = Cal.store.eventsInRange("2026-01-05", "2026-02-28");
+  // Week 1 (Jan 5): Mon(5), Wed(7), Fri(9)
+  // Week 2 (Jan 12-18): SKIPPED (interval 2)
+  // Week 3 (Jan 19): Mon(19), Wed(21), Fri(23)
+  // Week 4 (Jan 26 - Feb 1): SKIPPED
+  // Week 5 (Feb 2): Mon(2), Wed(4), Fri(6)
+  // Week 6 (Feb 9-15): SKIPPED
+  // Week 7 (Feb 16): Mon(16), Wed(18), Fri(20)
+  // Week 8 (Feb 23 - Mar 1): SKIPPED (ends Feb 28)
+  const expectedDates = [
+    "2026-01-05", "2026-01-07", "2026-01-09",  // Week 1
+    "2026-01-19", "2026-01-21", "2026-01-23",  // Week 3
+    "2026-02-02", "2026-02-04", "2026-02-06",  // Week 5
+    "2026-02-16", "2026-02-18", "2026-02-20"   // Week 7
+  ];
+  assertEqual(events.length, expectedDates.length, "should have " + expectedDates.length + " occurrences");
+  events.forEach(function (e, i) {
+    assertEqual(e.date, expectedDates[i], "occurrence " + (i + 1) + " date");
+  });
+});
+
+// Recurrence monthly starting 2026-01-31: clamp Feb to 28, Mar to 31
+test("recurrence: monthly starting 2026-01-31 clamps Feb to 28 and Mar to 31", function () {
+  const { Cal } = fresh(EMPTY);
+  Cal.store.createEvent({
+    title: "Monthly End of Month",
+    date: "2026-01-31",
+    start: "09:00",
+    end: "10:00",
+    categoryId: "work",
+    recurrence: { freq: "monthly", interval: 1, until: "2026-03-31" }
+  });
+  const events = Cal.store.eventsInRange("2026-01-01", "2026-03-31");
+  // Jan 31, Feb 28 (clamped), Mar 31
+  assertEqual(events.length, 3, "should have 3 occurrences");
+  assertEqual(events[0].date, "2026-01-31");
+  assertEqual(events[1].date, "2026-02-28", "Feb should clamp to 28");
+  assertEqual(events[2].date, "2026-03-31", "Mar should be 31");
+});
+
+// Recurrence infinite (until: null): eventsInRange for 1 month doesn't hang and returns correct days
+test("recurrence: infinite (until:null) eventsInRange for 1 month returns correct days without hanging", function () {
+  const { Cal } = fresh(EMPTY);
+  Cal.store.createEvent({
+    title: "Infinite Daily",
+    date: "2026-01-01",
+    start: "09:00",
+    end: "10:00",
+    categoryId: "work",
+    recurrence: { freq: "daily", interval: 1, until: null }
+  });
+  // Query for January 2026 (31 days)
+  const events = Cal.store.eventsInRange("2026-01-01", "2026-01-31");
+  assertEqual(events.length, 31, "should have 31 occurrences in January");
+  events.forEach(function (e, i) {
+    assertEqual(e.date, "2026-01-" + String(i + 1).padStart(2, "0"), "occurrence " + (i + 1) + " date");
+  });
+});
+
+test("recurrence: infinite weekly (until:null) eventsInRange for 1 month returns correct weeks", function () {
+  const { Cal } = fresh(EMPTY);
+  Cal.store.createEvent({
+    title: "Infinite Weekly",
+    date: "2026-01-05", // Monday
+    start: "09:00",
+    end: "10:00",
+    categoryId: "work",
+    recurrence: { freq: "weekly", interval: 1, byWeekdays: [1, 3, 5], until: null } // Mon, Wed, Fri
+  });
+  // January 2026: event starts 2026-01-05 (Mon). Dates before base are excluded.
+  // Mon: 5,12,19,26 (4), Wed: 7,14,21,28 (4), Fri: 9,16,23,30 (4) = 12
+  // (Jan 2 Fri is before base date 2026-01-05, so excluded)
+  const events = Cal.store.eventsInRange("2026-01-01", "2026-01-31");
+  const expectedDates = [
+    "2026-01-05", "2026-01-07", "2026-01-09", "2026-01-12",
+    "2026-01-14", "2026-01-16", "2026-01-19", "2026-01-21", "2026-01-23",
+    "2026-01-26", "2026-01-28", "2026-01-30"
+  ];
+  assertEqual(events.length, expectedDates.length, "should have " + expectedDates.length + " occurrences in January");
+  events.forEach(function (e, i) {
+    assertEqual(e.date, expectedDates[i], "occurrence " + (i + 1) + " date");
+  });
+});
+
+// excludeOccurrence: delete one day in series, verify it disappears but others remain
+test("recurrence: excludeOccurrence removes single occurrence from eventsInRange", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({
+    title: "Daily with Exclusion",
+    date: "2026-01-01",
+    start: "09:00",
+    end: "10:00",
+    categoryId: "work",
+    recurrence: { freq: "daily", interval: 1, until: "2026-01-10" }
+  });
+  // Before exclusion: 10 occurrences
+  let events = Cal.store.eventsInRange("2026-01-01", "2026-01-10");
+  assertEqual(events.length, 10, "should have 10 before exclusion");
+  // Exclude Jan 5
+  const result = Cal.store.excludeOccurrence(ev.id, "2026-01-05");
+  assert(result === true, "excludeOccurrence should return true");
+  // After exclusion: 9 occurrences (Jan 5 missing)
+  events = Cal.store.eventsInRange("2026-01-01", "2026-01-10");
+  assertEqual(events.length, 9, "should have 9 after exclusion");
+  const dates = events.map(function (e) { return e.date; });
+  assert(dates.indexOf("2026-01-05") === -1, "2026-01-05 should be excluded");
+  // Verify other dates still present
+  ["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09", "2026-01-10"].forEach(function (d) {
+    assert(dates.indexOf(d) !== -1, d + " should still be present");
+  });
+});
+
+test("recurrence: excludeOccurrence on non-recurring event returns false", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({
+    title: "Single Event",
+    date: "2026-01-01",
+    start: "09:00",
+    end: "10:00",
+    categoryId: "work"
+  });
+  const result = Cal.store.excludeOccurrence(ev.id, "2026-01-01");
+  assert(result === false, "should return false for non-recurring event");
+});
+
+// validateEvent: reject until < date, interval <= 0, invalid freq
+test("validateEvent: rejects recurrence with until < base date", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = {
+    id: "x",
+    title: "Test",
+    date: "2026-01-10",
+    start: "09:00",
+    end: "10:00",
+    categoryId: "work",
+    description: "",
+    createdAt: 1,
+    updatedAt: 1,
+    recurrence: { freq: "daily", interval: 1, until: "2026-01-01" } // until before date
+  };
+  assert(Cal.store.validateEvent(ev) === false, "until < date should fail");
+});
+
+test("validateEvent: rejects recurrence with interval <= 0", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev1 = {
+    id: "x", title: "Test", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1,
+    recurrence: { freq: "daily", interval: 0, until: "2026-12-31" }
+  };
+  const ev2 = {
+    id: "x", title: "Test", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1,
+    recurrence: { freq: "daily", interval: -1, until: "2026-12-31" }
+  };
+  assert(Cal.store.validateEvent(ev1) === false, "interval 0 should fail");
+  assert(Cal.store.validateEvent(ev2) === false, "interval -1 should fail");
+});
+
+test("validateEvent: rejects recurrence with interval > 365", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = {
+    id: "x", title: "Test", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1,
+    recurrence: { freq: "daily", interval: 366, until: "2026-12-31" }
+  };
+  assert(Cal.store.validateEvent(ev) === false, "interval > 365 should fail");
+});
+
+test("validateEvent: rejects recurrence with invalid freq", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = {
+    id: "x", title: "Test", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1,
+    recurrence: { freq: "yearly", interval: 1, until: "2026-12-31" }
+  };
+  assert(Cal.store.validateEvent(ev) === false, "invalid freq should fail");
+});
+
+test("validateEvent: rejects recurrence with invalid byWeekdays", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev1 = {
+    id: "x", title: "Test", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1,
+    recurrence: { freq: "weekly", interval: 1, byWeekdays: [7], until: "2026-12-31" } // 7 is invalid (0-6)
+  };
+  const ev2 = {
+    id: "x", title: "Test", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1,
+    recurrence: { freq: "weekly", interval: 1, byWeekdays: [-1], until: "2026-12-31" } // -1 is invalid
+  };
+  const ev3 = {
+    id: "x", title: "Test", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1,
+    recurrence: { freq: "weekly", interval: 1, byWeekdays: "not-array", until: "2026-12-31" } // not array
+  };
+  assert(Cal.store.validateEvent(ev1) === false, "byWeekdays 7 should fail");
+  assert(Cal.store.validateEvent(ev2) === false, "byWeekdays -1 should fail");
+  assert(Cal.store.validateEvent(ev3) === false, "byWeekdays not array should fail");
+});
+
+test("validateEvent: accepts valid recurrence", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev1 = {
+    id: "x", title: "Test", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1,
+    recurrence: { freq: "daily", interval: 1, until: "2026-12-31" }
+  };
+  const ev2 = {
+    id: "x", title: "Test", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1,
+    recurrence: { freq: "weekly", interval: 2, byWeekdays: [1, 3, 5], until: "2026-12-31" }
+  };
+  const ev3 = {
+    id: "x", title: "Test", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1,
+    recurrence: { freq: "monthly", interval: 1, until: "2026-12-31" }
+  };
+  const ev4 = {
+    id: "x", title: "Test", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1,
+    recurrence: { freq: "daily", interval: 1, until: null } // infinite
+  };
+  assert(Cal.store.validateEvent(ev1) === true, "valid daily should pass");
+  assert(Cal.store.validateEvent(ev2) === true, "valid weekly should pass");
+  assert(Cal.store.validateEvent(ev3) === true, "valid monthly should pass");
+  assert(Cal.store.validateEvent(ev4) === true, "valid infinite should pass");
+});
+
 // Print results
 let pass = 0, fail = 0, knownFail = 0, knownPass = 0;
 for (const r of results) {
