@@ -103,6 +103,30 @@
     ];
   }
 
+  function validateRecurrence(r, baseDate) {
+    if (r == null) return true;
+    if (!r || typeof r !== "object") return false;
+    if (!["daily", "weekly", "monthly"].includes(r.freq)) return false;
+    if (!Number.isInteger(r.interval) || r.interval < 1 || r.interval > 365) return false;
+    if (r.until != null && r.until !== "") {
+      var ud = Cal.date.parseISODate(r.until);
+      var bd = Cal.date.parseISODate(baseDate);
+      if (!ud || !bd || ud.getTime() < bd.getTime()) return false;
+    }
+    if (r.byWeekdays !== undefined) {
+      if (!Array.isArray(r.byWeekdays)) return false;
+      for (var i = 0; i < r.byWeekdays.length; i++) {
+        var w = r.byWeekdays[i];
+        if (!Number.isInteger(w) || w < 0 || w > 6) return false;
+      }
+    }
+    if (r.exdates !== undefined) {
+      if (!Array.isArray(r.exdates)) return false;
+      r.exdates = r.exdates.filter(function (s) { return typeof s === "string" && Cal.date.parseISODate(s) !== null; });
+    }
+    return true;
+  }
+
   function validateEvent(e) {
     if (!e || typeof e !== "object") return false;
     if (typeof e.id !== "string" || !e.id) return false;
@@ -119,17 +143,96 @@
     if (e.description.length > 2000) return false;
     if (typeof e.createdAt !== "number") e.createdAt = Date.now();
     if (typeof e.updatedAt !== "number") e.updatedAt = Date.now();
+    if (!validateRecurrence(e.recurrence, e.date)) return false;
     return true;
   }
 
   function allEvents() { return state.events.slice(); }
 
+  function stepDate(d, r) {
+    if (r.freq === "daily") return Cal.date.addDays(d, r.interval);
+    if (r.freq === "monthly") return Cal.date.addMonths(d, r.interval);
+    return Cal.date.addDays(d, r.interval * 7);
+  }
+
+  function expandEventInRange(ev, startISO, endISO) {
+    if (!ev.recurrence) {
+      return (ev.date >= startISO && ev.date <= endISO) ? [ev] : [];
+    }
+    const r = ev.recurrence;
+    const out = [];
+    const exdates = {};
+    if (Array.isArray(r.exdates)) {
+      r.exdates.forEach(function (d) { if (typeof d === "string") exdates[d] = true; });
+    }
+    const startD = Cal.date.parseISODate(startISO);
+    const endD = Cal.date.parseISODate(endISO);
+    const base = Cal.date.parseISODate(ev.date);
+    const untilD = r.until ? Cal.date.parseISODate(r.until) : null;
+    const LIMIT = 1000;
+
+    function emit(d) {
+      const iso = Cal.date.toISODate(d);
+      if (d >= startD && d <= endD && !exdates[iso]) {
+        out.push(Object.assign({}, ev, { date: iso, masterId: ev.id, isOccurrence: true }));
+      }
+    }
+
+    if (r.freq === "weekly" && Array.isArray(r.byWeekdays) && r.byWeekdays.length > 0) {
+      const weekStart = Cal.date.startOfWeek(base);
+      for (let w = 0; w <= LIMIT; w++) {
+        const ws = Cal.date.addDays(weekStart, w * r.interval * 7);
+        for (let i = 0; i < r.byWeekdays.length; i++) {
+          const wd = r.byWeekdays[i];
+          const pos = wd === 0 ? 6 : wd - 1;
+          const cand = Cal.date.addDays(ws, pos);
+          if (cand < base) continue;
+          if (untilD && cand > untilD) continue;
+          if (cand > endD) continue;
+          emit(cand);
+        }
+        if (ws > endD || (untilD && ws > untilD)) break;
+        if (w >= LIMIT) break;
+      }
+    } else {
+      for (let k = 0; k <= LIMIT; k++) {
+        let cur;
+        if (r.freq === "daily") cur = Cal.date.addDays(base, k * r.interval);
+        else if (r.freq === "monthly") cur = Cal.date.addMonths(base, k * r.interval);
+        else cur = Cal.date.addDays(base, k * r.interval * 7);
+        if (untilD && cur > untilD) break;
+        if (cur > endD) break;
+        emit(cur);
+        if (k >= LIMIT) break;
+      }
+    }
+    return out;
+  }
+
   function eventsForDate(iso) {
-    return state.events.filter(function (e) { return e.date === iso; });
+    return eventsInRange(iso, iso);
   }
 
   function eventsInRange(startISO, endISO) {
-    return state.events.filter(function (e) { return e.date >= startISO && e.date <= endISO; });
+    const out = [];
+    state.events.forEach(function (ev) {
+      const expanded = expandEventInRange(ev, startISO, endISO);
+      for (let i = 0; i < expanded.length; i++) { out.push(expanded[i]); }
+    });
+    return out;
+  }
+
+  function excludeOccurrence(masterId, isoDate) {
+    if (readOnly) { saveError = true; return false; }
+    const ev = state.events.find(function (e) { return e.id === masterId; });
+    if (!ev || !ev.recurrence) return false;
+    if (!Array.isArray(ev.recurrence.exdates)) ev.recurrence.exdates = [];
+    if (ev.recurrence.exdates.indexOf(isoDate) === -1) {
+      ev.recurrence.exdates.push(isoDate);
+      save();
+      notify();
+    }
+    return true;
   }
 
   function createEvent(data) {
@@ -142,6 +245,7 @@
       end: data.end,
       categoryId: data.categoryId,
       description: String(data.description || ""),
+      recurrence: data.recurrence !== undefined ? data.recurrence : null,
       createdAt: Date.now(),
       updatedAt: Date.now()
     };
@@ -164,6 +268,7 @@
     if (data.end !== undefined) copy.end = data.end;
     if (data.categoryId !== undefined) copy.categoryId = data.categoryId;
     if (data.description !== undefined) copy.description = String(data.description);
+    if (data.recurrence !== undefined) copy.recurrence = data.recurrence;
     copy.updatedAt = Date.now();
     if (!validateEvent(copy)) return null;
     state.events[idx] = copy;
@@ -290,6 +395,7 @@
     createEvent: createEvent,
     updateEvent: updateEvent,
     deleteEvent: deleteEvent,
+    excludeOccurrence: excludeOccurrence,
     setHiddenCategories: setHiddenCategories,
     setSidebarCollapsed: setSidebarCollapsed,
     setSettings: setSettings,

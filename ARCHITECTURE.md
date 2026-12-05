@@ -20,7 +20,8 @@ pointerdown on empty day column → interactions tracks drag → ghost rendered 
 ## Data schema
 localStorage key `calendar.v1` = { schemaVersion:1, events:[], settings:{ hiddenCategories, sidebarCollapsed } }.
 Backup keys: `calendar.v1.backup.<timestamp>` (max 3). Read-only mode when schemaVersion > current.
-Event: { id, title, date:"YYYY-MM-DD", start:"HH:mm", end:"HH:mm", categoryId, description, createdAt, updatedAt }.
+Event: { id, title, date:"YYYY-MM-DD", start:"HH:mm", end:"HH:mm", categoryId, description, createdAt, updatedAt, recurrence }.
+recurrence: null, hoặc { freq:"daily"|"weekly"|"monthly", interval:number(1..365), byWeekdays?:number[] (0..6), until?:string|null, exdates?:string[] }.
 Categories defined in store.js.
 Event limits: title max 120 chars, description max 2000 chars (enforced in validateEvent, modal maxlength, and truncated on import).
 
@@ -30,7 +31,7 @@ Migration: when schemaVersion increases, add a migrate() branch in store.js that
 - Add a view: add renderX in calendar-views.js, add case in app.js renderAll and view switcher.
 - Add a category: add to CATEGORIES in store.js.
 - Add an event field: update Event shape, validateEvent, createEvent/updateEvent, modal form.
-- Add recurring events: store repeating rule on event; expand in eventsForDate/eventsInRange; views unchanged.
+- Add recurring events: store `recurrence` rule on event; `expandEventInRange(ev, startISO, endISO)` in store.js expands occurrences (daily/weekly/monthly, byWeekdays, until, exdates, max 1000 steps); `eventsForDate`/`eventsInRange` expand all `state.events`; views unchanged. `Cal.store.excludeOccurrence(masterId, isoDate)` thêm ngày vào `recurrence.exdates` của master, rồi `save()` + `notify()`.
 - Add drag-move/resize: extend interactions.js with new pointerdown handlers on .tg-event; mutate event in store on pointerup; re-render.
 
 ## Timegrid DOM (view Tuần/Ngày)

@@ -30,6 +30,20 @@
     return x;
   }
 
+  function addYears(d, n) {
+    const x = new Date(d);
+    const origMonth = x.getMonth();
+    const origDay = x.getDate();
+    const y = x.getFullYear() + n;
+    x.setFullYear(y);
+    // clamp 29/02 -> 28/02 nếu năm đích không nhuận
+    if (origMonth === 1 && origDay === 29 && x.getMonth() !== 1) {
+      x.setMonth(1);
+      x.setDate(28);
+    }
+    return x;
+  }
+
   function addMonths(d, n) {
     const x = new Date(d);
     const day = x.getDate();
@@ -115,7 +129,7 @@
   }
 
   Cal.date = {
-    pad, startOfDay, startOfWeek, startOfMonth, addDays, addMonths, isSameDay,
+    pad, startOfDay, startOfWeek, startOfMonth, addDays, addYears, addMonths, isSameDay,
     toISODate, parseISODate, parseTime, toTime, formatTime, daysBetween,
     monthTitle, weekRangeTitle, dayTitle, snap30, yToMinutes, snapMinutes, minutesToHHmm
   };
