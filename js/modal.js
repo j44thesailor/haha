@@ -300,6 +300,7 @@
       const data = { title: finalTitle, date: date, start: start, end: end, categoryId: categoryId, description: "" };
       Cal.store.createEvent(data);
       close();
+      Cal.interactions && Cal.interactions.cancelGhost && Cal.interactions.cancelGhost();
     });
 
     box.appendChild(form);

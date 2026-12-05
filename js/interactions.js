@@ -277,6 +277,12 @@
 
     const ghostRect = ghostEl ? ghostEl.getBoundingClientRect() : colEl.getBoundingClientRect();
     openQuickCreate(colEl.dataset.iso, startMin, endMin, ghostRect);
+
+    // Swallow the next click after a real drag
+    window.addEventListener("click", function swallowClick(ev) {
+      ev.stopPropagation();
+      ev.preventDefault();
+    }, { capture: true, once: true });
   }
 
   function onPointerCancel(e) {
@@ -288,18 +294,13 @@
   }
 
   function cancelGhost() {
-    if (dragState && dragState.moved) {
-      removeGhost();
-    }
+    removeGhost();
     cleanup();
   }
 
   function onKeyDown(e) {
     if (e.key === "Escape" && dragState) {
-      if (dragState.moved) {
-        removeGhost();
-      }
-      cleanup();
+      cancelGhost();
     }
   }
 

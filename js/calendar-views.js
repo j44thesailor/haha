@@ -108,30 +108,80 @@
 
   function layoutOverlaps(items) {
     // items: array {ev, startMin, endMin}
-    // returns array with column index and total columns
-    const sorted = items.slice().sort(function (a, b) { return a.startMin - b.startMin || a.endMin - b.endMin; });
-    const columns = []; // each column: array of items
-    const itemCol = new Map();
-    sorted.forEach(function (it) {
-      let placed = false;
-      for (let c = 0; c < columns.length; c++) {
-        const col = columns[c];
-        const last = col[col.length - 1];
-        if (!last || last.endMin <= it.startMin) {
-          col.push(it);
-          itemCol.set(it, c);
-          placed = true;
-          break;
+    // returns { itemCol: Map<item, colIndex>, itemTotalCols: Map<item, totalCols> }
+    if (items.length === 0) return { itemCol: new Map(), itemTotalCols: new Map() };
+
+    // Build overlap graph
+    const n = items.length;
+    const adj = Array.from({ length: n }, () => []);
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const a = items[i], b = items[j];
+        if (a.startMin < b.endMin && b.startMin < a.endMin) {
+          adj[i].push(j);
+          adj[j].push(i);
         }
       }
-      if (!placed) {
-        columns.push([it]);
-        itemCol.set(it, columns.length - 1);
+    }
+
+    // Find connected components (clusters of transitively overlapping events)
+    const visited = new Array(n).fill(false);
+    const clusters = [];
+    for (let i = 0; i < n; i++) {
+      if (!visited[i]) {
+        const cluster = [];
+        const stack = [i];
+        visited[i] = true;
+        while (stack.length) {
+          const u = stack.pop();
+          cluster.push(u);
+          for (const v of adj[u]) {
+            if (!visited[v]) {
+              visited[v] = true;
+              stack.push(v);
+            }
+          }
+        }
+        clusters.push(cluster);
       }
+    }
+
+    // Layout each cluster independently
+    const itemCol = new Map();
+    const itemTotalCols = new Map();
+
+    clusters.forEach(function (clusterIndices) {
+      const clusterItems = clusterIndices.map(function (idx) { return items[idx]; });
+      // Sort by start time
+      clusterItems.sort(function (a, b) { return a.startMin - b.startMin || a.endMin - b.endMin; });
+
+      // Greedy column packing within cluster
+      const columns = [];
+      clusterItems.forEach(function (it) {
+        let placed = false;
+        for (let c = 0; c < columns.length; c++) {
+          const col = columns[c];
+          const last = col[col.length - 1];
+          if (!last || last.endMin <= it.startMin) {
+            col.push(it);
+            itemCol.set(it, c);
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          columns.push([it]);
+          itemCol.set(it, columns.length - 1);
+        }
+      });
+
+      const totalCols = columns.length;
+      clusterItems.forEach(function (it) {
+        itemTotalCols.set(it, totalCols);
+      });
     });
-    // compute cluster total columns
-    // simple: total columns = columns.length for items overlapping
-    return { columns: columns.length, itemCol: itemCol };
+
+    return { itemCol: itemCol, itemTotalCols: itemTotalCols };
   }
 
   function renderTimeGrid(container, state, events, mode) {
@@ -149,7 +199,7 @@
     const wrap = document.createElement("div");
     wrap.className = "timegrid";
 
-    // header row
+    // header row (outside scroll)
     const header = document.createElement("div");
     header.className = "tg-header";
     const corner = document.createElement("div"); corner.className = "tg-corner"; header.appendChild(corner);
@@ -162,6 +212,7 @@
     });
     wrap.appendChild(header);
 
+    // scrollable body
     const body = document.createElement("div");
     body.className = "tg-body";
 
@@ -200,7 +251,7 @@
       const info = layoutOverlaps(items);
       items.forEach(function (it) {
         const colIdx = info.itemCol.get(it);
-        const total = info.columns || 1;
+        const total = info.itemTotalCols.get(it) || 1;
         const ev = document.createElement("div");
         ev.className = "tg-event";
         ev.style.background = catColor(it.ev.categoryId) + "26";
@@ -218,21 +269,22 @@
       body.appendChild(col);
     });
 
-    // current time line
+    // current time line - append inside today's day column
     const now = new Date();
     const todayIso = Cal.date.toISODate(now);
     const idxToday = dates.findIndex(function (d) { return Cal.date.toISODate(d) === todayIso; });
     if (idxToday !== -1) {
-      const line = document.createElement("div");
-      line.className = "tg-nowline";
-      const mins = now.getHours() * 60 + now.getMinutes();
-      line.style.top = (mins / 60 * HOUR_HEIGHT) + "px";
-      // position within that day column: offset timeCol width
-      const leftOffset = (idxToday + 1) * 0; // placeholder
-      // We'll set left via CSS variable on body
-      line.style.left = "calc(" + ((idxToday) / dates.length * 100) + "% + 60px)";
-      line.style.width = "calc(" + (100 / dates.length) + "% - 2px)";
-      body.appendChild(line);
+      const dayCols = body.querySelectorAll(".tg-daycol");
+      const todayCol = dayCols[idxToday];
+      if (todayCol) {
+        const line = document.createElement("div");
+        line.className = "tg-nowline";
+        const mins = now.getHours() * 60 + now.getMinutes();
+        line.style.top = (mins / 60 * HOUR_HEIGHT) + "px";
+        line.style.left = "0";
+        line.style.right = "0";
+        todayCol.appendChild(line);
+      }
     }
 
     wrap.appendChild(body);

@@ -137,16 +137,6 @@
         Cal.modal.openNew({ date: iso, start: "09:00", end: "10:00" });
         return;
       }
-      // time grid empty slot
-      const col = e.target.closest(".tg-daycol");
-      if (col && (e.target === col || e.target.classList.contains("tg-hourline"))) {
-        const rect = col.getBoundingClientRect();
-        const y = e.clientY - rect.top;
-        const mins = Math.max(0, Math.min(24 * 60 - 60, Cal.date.snap30(y / Cal.views.HOUR_HEIGHT * 60)));
-        const start = Cal.date.toTime(mins);
-        const end = Cal.date.toTime(mins + 60);
-        Cal.modal.openNew({ date: col.dataset.iso, start: start, end: end });
-      }
     });
 
     // mini cal clicks
