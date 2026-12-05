@@ -168,6 +168,42 @@
     });
   }
 
+  function setupLongPressTouch(e, triggerFn) {
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let timer = null;
+    let cancelled = false;
+    const onMove = function (ev) {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      if (distance > LONG_PRESS_MOVE_THRESHOLD) {
+        if (timer) { clearTimeout(timer); timer = null; }
+        remove();
+        cancelled = true;
+      }
+    };
+    const onUp = function () {
+      if (timer) { clearTimeout(timer); timer = null; }
+      remove();
+    };
+    function remove() {
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onUp);
+      document.removeEventListener("pointercancel", onUp);
+    }
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", onUp);
+
+    timer = setTimeout(function () {
+      if (cancelled) return;
+      remove();
+      navigator.vibrate?.(10);
+      triggerFn();
+    }, LONG_PRESS_MS);
+  }
+
   function onPointerDown(e) {
     if (e.button !== 0) return;
 
@@ -177,12 +213,20 @@
 
     if (resizeHandle) {
       e.stopPropagation();
-      beginResizeDrag(e, resizeHandle.parentElement);
+      if (e.pointerType === "touch") {
+        setupLongPressTouch(e, function () { beginResizeDrag(e, resizeHandle.parentElement); });
+      } else {
+        beginResizeDrag(e, resizeHandle.parentElement);
+      }
       return;
     }
 
     if (eventEl) {
-      beginMoveDrag(e, eventEl);
+      if (e.pointerType === "touch") {
+        setupLongPressTouch(e, function () { beginMoveDrag(e, eventEl); });
+      } else {
+        beginMoveDrag(e, eventEl);
+      }
       return;
     }
 
@@ -266,7 +310,7 @@
 
     createGhost(colEl, snappedStart, snappedStart + MIN_DURATION);
 
-    e.target.setPointerCapture(e.pointerId);
+    try { e.target.setPointerCapture(e.pointerId); } catch (_) {}
     document.addEventListener("pointermove", onPointerMove);
     document.addEventListener("pointerup", onPointerUp);
     document.addEventListener("pointercancel", onPointerCancel);
@@ -316,7 +360,7 @@
       eventHeight: parseFloat(eventEl.style.height) || 0
     };
 
-    e.target.setPointerCapture(e.pointerId);
+    try { e.target.setPointerCapture(e.pointerId); } catch (_) {}
     document.addEventListener("pointermove", onPointerMove);
     document.addEventListener("pointerup", onPointerUp);
     document.addEventListener("pointercancel", onPointerCancel);
@@ -370,7 +414,7 @@
       eventWidth: parseFloat(eventEl.style.width) || 0
     };
 
-    e.target.setPointerCapture(e.pointerId);
+    try { e.target.setPointerCapture(e.pointerId); } catch (_) {}
     document.addEventListener("pointermove", onPointerMove);
     document.addEventListener("pointerup", onPointerUp);
     document.addEventListener("pointercancel", onPointerCancel);
@@ -524,7 +568,7 @@
       return;
     }
 
-    e.target.releasePointerCapture(e.pointerId);
+    try { e.target.releasePointerCapture(e.pointerId); } catch (_) {}
     stopAutoScroll();
 
     if (dragState.type === "create") {
@@ -632,7 +676,7 @@
 
   function onPointerCancel(e) {
     if (!dragState) return;
-    e.target.releasePointerCapture(e.pointerId);
+    try { e.target.releasePointerCapture(e.pointerId); } catch (_) {}
     stopAutoScroll();
     removeGhost();
     cleanup();
