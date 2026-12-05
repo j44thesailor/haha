@@ -332,6 +332,35 @@ test("store: readOnly mode -> deleteEvent returns false", function () {
   assert(result === false, "deleteEvent should return false in readOnly");
 });
 
+test("store: readOnly mode -> importEvents does not mutate events and sets saveError", function () {
+  const raw = JSON.stringify({ schemaVersion: 99, events: [{ id: "x", title: "t", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1 }], settings: { hiddenCategories: [], sidebarCollapsed: false } });
+  const { Cal } = fresh(raw);
+  const before = Cal.store.allEvents();
+  assertEqual(before.length, 1, "should start with 1 event");
+  const recs = [
+    { id: "new1", title: "New 1", date: "2026-02-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1 },
+    { id: "new2", title: "New 2", date: "2026-02-02", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1 }
+  ];
+  const r = Cal.store.importEvents(recs, "merge");
+  assertEqual(r.added, 0, "should add 0 in readOnly");
+  assertEqual(r.updated, 0, "should update 0 in readOnly");
+  assertEqual(r.skipped, 2, "should report all records skipped");
+  assertEqual(r.duplicatesInFile, 0, "no duplicates counted in readOnly");
+  const after = Cal.store.allEvents();
+  assertEqual(after.length, 1, "events should be unchanged in readOnly");
+  assertEqual(after[0].id, "x", "original event should remain");
+  assert(Cal.store.saveError() === true, "saveError should be true");
+});
+
+test("store: readOnly mode -> importEvents replace does not clear events", function () {
+  const raw = JSON.stringify({ schemaVersion: 99, events: [{ id: "x", title: "t", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1 }], settings: { hiddenCategories: [], sidebarCollapsed: false } });
+  const { Cal } = fresh(raw);
+  const r = Cal.store.importEvents([], "replace");
+  assertEqual(r.added, 0, "should add 0 in readOnly replace");
+  assertEqual(Cal.store.allEvents().length, 1, "replace must not clear events in readOnly");
+  assert(Cal.store.saveError() === true, "saveError should be true");
+});
+
 // Validation tests
 test("validateEvent: rejects end <= start", function () {
   const { Cal } = fresh(EMPTY);

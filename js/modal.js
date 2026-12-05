@@ -678,7 +678,11 @@
 
       const data = { title: title, date: date, start: start, end: end, categoryId: categoryId, description: description, recurrence: recurrence };
       if (mode === "new") {
-        Cal.store.createEvent(data);
+        const created = Cal.store.createEvent(data);
+        if (!created) {
+          if (typeof Cal.toast !== "undefined") Cal.toast.show("Không lưu được sự kiện (chế độ chỉ đọc hoặc dữ liệu lỗi)", { type: "error" });
+          return;
+        }
       } else {
         const res = Cal.store.updateEvent(currentEventId, data);
         if (res === null) {
@@ -841,7 +845,11 @@
       }
 
       const data = { title: finalTitle, date: date, start: start, end: end, categoryId: categoryId, description: "" };
-      Cal.store.createEvent(data);
+      const created = Cal.store.createEvent(data);
+      if (!created) {
+        if (typeof Cal.toast !== "undefined") Cal.toast.show("Không lưu được sự kiện (chế độ chỉ đọc hoặc dữ liệu lỗi)", { type: "error" });
+        return;
+      }
       close();
       Cal.interactions && Cal.interactions.cancelGhost && Cal.interactions.cancelGhost();
     });

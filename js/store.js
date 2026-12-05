@@ -334,6 +334,7 @@
   }
 
   function importEvents(records, mode) {
+    if (readOnly) { saveError = true; return { added: 0, updated: 0, skipped: records ? records.length : 0, duplicatesInFile: 0 }; }
     if (!Array.isArray(records)) return { added: 0, updated: 0, skipped: 0, duplicatesInFile: 0 };
     let skipped = 0;
     const seen = {};
