@@ -11,6 +11,7 @@
 5. **Zero-Bug Verification:**
    - Before committing, run `node --check` on every changed JS file.
    - Confirm every file referenced in `index.html` exists.
+   - Run `node tests/run.js`, phải pass.
    - Fix all errors before proceeding.
 6. **Documentation & Git Sync:**
    - Update `ARCHITECTURE.md` when files or structures change.

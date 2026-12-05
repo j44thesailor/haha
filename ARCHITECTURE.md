@@ -30,6 +30,18 @@ Migration: when schemaVersion increases, add a migrate() branch in store.js that
 - Add recurring events: store repeating rule on event; expand in eventsForDate/eventsInRange; views unchanged.
 - Add drag-move/resize: extend interactions.js with new pointerdown handlers on .tg-event; mutate event in store on pointerup; re-render.
 
+## Timegrid DOM (view Tuần/Ngày)
+- `.tg-body` là vùng cuộn duy nhất (`flex-direction: column`, `overflow: auto`, `scrollbar-gutter: stable`).
+- `.tg-header` nằm bên trong `.tg-body` (`position: sticky; top: 0`) → header ngày thẳng hàng tuyệt đối với cột khi cuộn dọc/ngang.
+- `.tg-grid` chứa `.tg-timecol` + các `.tg-daycol`; mỗi cột có chiều cao cố định `24 * HOUR_HEIGHT` (1152px) nên click/kéo nhận đúng mọi giờ 00:00–23:59; đường kẻ dọc chạy hết 24 giờ.
+- `app.js renderAll`: lưu `.tg-body.scrollTop` trước khi render và khôi phục sau (chỉ Tuần/Ngày); `scrollTo8()` chỉ chạy khi mở app lần đầu và khi đổi từ view khác sang Tuần/Ngày.
+- `setInterval` 60s: chỉ cập nhật `top` của `.tg-nowline`; phát hiện qua nửa đêm (`toISODate` đổi) thì `renderAll()` 1 lần để cập nhật "hôm nay" ở mọi view.
+
+## Testing
+- Run `node tests/run.js` (no npm, no browser). Mini runner in `tests/run.js`, helpers in `tests/helpers.js`.
+- Helpers use `vm` with a fake sandbox (window, localStorage, crypto) to load `js/date.js` and `js/store.js`.
+- Tests follow correct behavior; known-failing tests are marked in `KNOWN_FAILING`.
+
 ## Rules
 - Only store.js touches localStorage.
 - Render functions are pure: no storage access, no side effects.

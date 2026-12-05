@@ -80,7 +80,8 @@ html, body { margin: 0; padding: 0; height: 100%; font-family: "JetBrains Mono",
   .tg-corner { width: 60px; flex-shrink: 0; }
   .tg-dayhead { flex: 1; text-align: center; padding: 8px 4px; font-size: 12px; border-left: 1px solid var(--border); color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
   .tg-dayhead.today { color: var(--accent); }
-  .tg-body { display: flex; position: relative; flex: 1; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 0 0 var(--radius-lg) var(--radius-lg); min-height: 0; }
+  .tg-body { display: flex; flex-direction: column; position: relative; flex: 1; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 0 0 var(--radius-lg) var(--radius-lg); min-height: 0; scrollbar-gutter: stable; }
+  .tg-grid { display: flex; }
 .tg-timecol { width: 60px; flex-shrink: 0; position: relative; }
 .tg-tick { position: absolute; font-size: 11px; color: var(--muted); transform: translateY(-50%); padding-left: 4px; }
 .tg-daycol { flex: 1; position: relative; border-left: 1px solid var(--border); }

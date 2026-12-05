@@ -29,6 +29,10 @@
   function renderAll() {
     const container = document.getElementById("view-container");
     const events = Cal.store.allEvents();
+    const keepScroll = state.view === "week" || state.view === "day";
+    const bodyOld = document.querySelector(".tg-body");
+    const savedScrollTop = keepScroll && bodyOld ? bodyOld.scrollTop : null;
+
     if (state.view === "month") Cal.views.renderMonth(container, state, events);
     else if (state.view === "week") Cal.views.renderWeek(container, state, events);
     else Cal.views.renderDay(container, state, events);
@@ -78,6 +82,12 @@
     const sr = document.getElementById("status-right");
     if (sl) sl.textContent = "đang xem: " + titleForView();
     if (sr) sr.textContent = "đã lưu: " + Cal.store.allEvents().length + " sự kiện";
+
+    // giữ vị trí cuộn của .tg-body qua mỗi lần render (Tuần/Ngày)
+    if (keepScroll) {
+      const bodyNew = document.querySelector(".tg-body");
+      if (bodyNew) bodyNew.scrollTop = savedScrollTop !== null ? savedScrollTop : 0;
+    }
   }
 
   function stepView(delta) {
@@ -101,10 +111,11 @@
 
     document.querySelectorAll(".view-switch button").forEach(function (b) {
       b.addEventListener("click", function () {
+        const prevView = state.view;
         state.view = b.dataset.view;
         document.querySelectorAll(".view-switch button").forEach(function (x) { x.classList.toggle("active", x === b); });
         renderAll();
-        scrollTo8();
+        if (prevView !== state.view && (state.view === "week" || state.view === "day")) scrollTo8();
       });
     });
 
@@ -162,9 +173,23 @@
 
     renderAll();
     scrollTo8();
-    // current time line update
+    // current time line update (60s): chỉ di chuyển .tg-nowline, không render lại toàn bộ.
+    // qua nửa đêm thì renderAll 1 lần để cập nhật "hôm nay" ở mọi view.
+    let lastDayIso = Cal.date.toISODate(new Date());
     setInterval(function () {
-      if (state.view === "week" || state.view === "day") renderAll();
+      const now = new Date();
+      const nowIso = Cal.date.toISODate(now);
+      const mins = now.getHours() * 60 + now.getMinutes();
+      if (state.view === "week" || state.view === "day") {
+        const line = document.querySelector(".tg-nowline");
+        if (line) {
+          line.style.top = (mins / 60 * Cal.views.HOUR_HEIGHT) + "px";
+        }
+      }
+      if (nowIso !== lastDayIso) {
+        lastDayIso = nowIso;
+        renderAll();
+      }
     }, 60000);
   }
 

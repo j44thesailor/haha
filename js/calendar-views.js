@@ -199,7 +199,11 @@
     const wrap = document.createElement("div");
     wrap.className = "timegrid";
 
-    // header row (outside scroll)
+    // scrollable body
+    const body = document.createElement("div");
+    body.className = "tg-body";
+
+    // header row cuộn cùng các cột, dính đầu khung nhìn theo chiều dọc
     const header = document.createElement("div");
     header.className = "tg-header";
     const corner = document.createElement("div"); corner.className = "tg-corner"; header.appendChild(corner);
@@ -210,29 +214,33 @@
       h.textContent = new Intl.DateTimeFormat("vi-VN", { weekday: "short", day: "numeric", month: "numeric" }).format(d);
       header.appendChild(h);
     });
-    wrap.appendChild(header);
+    body.appendChild(header);
 
-    // scrollable body
-    const body = document.createElement("div");
-    body.className = "tg-body";
+    // hàng lưới: cột giờ + các cột ngày
+    const grid = document.createElement("div");
+    grid.className = "tg-grid";
+    const gridHeight = 24 * HOUR_HEIGHT;
 
-    // time column
+    // cột giờ
     const timeCol = document.createElement("div");
     timeCol.className = "tg-timecol";
+    timeCol.style.height = gridHeight + "px";
     for (let h = 0; h <= 24; h++) {
       const t = document.createElement("div");
       t.className = "tg-tick";
-      t.style.top = (h * HOUR_HEIGHT) + "px";
+      // nhãn 00:00 bắt đầu bên trong khung nhìn, không bị cắt ở đỉnh
+      t.style.top = (h === 0 ? 8 : h * HOUR_HEIGHT) + "px";
       t.textContent = String(h).padStart(2, "0") + ":00";
       timeCol.appendChild(t);
     }
-    body.appendChild(timeCol);
+    grid.appendChild(timeCol);
 
-    // day columns
+    // cột ngày
     dates.forEach(function (d) {
       const col = document.createElement("div");
       col.className = "tg-daycol";
       col.dataset.iso = Cal.date.toISODate(d);
+      col.style.height = gridHeight + "px";
       // hour lines
       for (let h = 0; h <= 24; h++) {
         const line = document.createElement("div");
@@ -266,8 +274,10 @@
         ev.dataset.eventId = it.ev.id;
         col.appendChild(ev);
       });
-      body.appendChild(col);
+      grid.appendChild(col);
     });
+
+    body.appendChild(grid);
 
     // current time line - append inside today's day column
     const now = new Date();
