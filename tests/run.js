@@ -2,11 +2,6 @@ const { fresh } = require("./helpers.js");
 const EMPTY = JSON.stringify({ schemaVersion: 1, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } });
 
 const KNOWN_FAILING = new Set([
-  "B3: corrupted/schemaVersion=2 does not overwrite",
-  "B3b: schemaVersion=2 does not overwrite",
-  "B4: skips null records on load",
-  "B8: updateEvent invalid keeps state unchanged",
-  "B18: importEvents dedupes duplicate ids in count"
 ]);
 
 const results = [];
@@ -162,6 +157,7 @@ test("B18: importEvents dedupes duplicate ids in count", function () {
   ];
   const r = Cal.store.importEvents(recs, "merge");
   assert(r.added === 1, JSON.stringify(r));
+  assert(r.duplicatesInFile === 1, JSON.stringify(r));
 });
 
 let pass = 0, fail = 0, knownFail = 0, knownPass = 0;

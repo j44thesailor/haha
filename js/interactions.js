@@ -7,6 +7,7 @@
   const EDGE_SCROLL_ZONE = 40;
   const CLICK_THRESHOLD = 5;
   const LONG_PRESS_MS = 300;
+  const LONG_PRESS_MOVE_THRESHOLD = 10;
 
   let dragState = null;
   let ghostEl = null;
@@ -14,6 +15,8 @@
   let scrollTimer = null;
   let longPressTimer = null;
   let potentialDrag = null;
+  let lastPointerY = 0;
+  let touchMoveHandler = null;
 
   function getPxPerHour() {
     return Cal.views.HOUR_HEIGHT;
@@ -56,7 +59,7 @@
   function updateLabel(startMin, endMin) {
     if (!labelEl) return;
     const displayEnd = endMin === 24 * 60 ? 24 * 60 - 1 : endMin;
-    labelEl.textContent = Cal.date.minutesToHHmm(startMin) + " – " + Cal.date.minutesToHHmm(displayEnd);
+    labelEl.textContent = Cal.date.minutesToHHmm(startMin) + " \u2013 " + Cal.date.minutesToHHmm(displayEnd);
   }
 
   function removeGhost() {
@@ -98,28 +101,52 @@
   }
 
   function startAutoScroll(colEl, clientY) {
-    stopAutoScroll();
-    const body = document.querySelector(".tg-body");
-    if (!body) return;
-
-    const rect = body.getBoundingClientRect();
-    const distanceFromTop = clientY - rect.top;
-    const distanceFromBottom = rect.bottom - clientY;
-
-    scrollTimer = setInterval(function () {
-      if (distanceFromTop < EDGE_SCROLL_ZONE) {
-        body.scrollTop -= 10;
-      } else if (distanceFromBottom < EDGE_SCROLL_ZONE) {
-        body.scrollTop += 10;
-      }
-    }, 16);
+    lastPointerY = clientY;
+    if (scrollTimer) return;
+    scrollTimer = requestAnimationFrame(autoScrollTick);
   }
 
   function stopAutoScroll() {
     if (scrollTimer) {
-      clearInterval(scrollTimer);
+      cancelAnimationFrame(scrollTimer);
       scrollTimer = null;
     }
+  }
+
+  function autoScrollTick() {
+    if (!dragState) {
+      scrollTimer = null;
+      return;
+    }
+    const body = document.querySelector(".tg-body");
+    if (!body) {
+      scrollTimer = null;
+      return;
+    }
+    const clientY = lastPointerY;
+    const rect = body.getBoundingClientRect();
+    const distanceFromTop = clientY - rect.top;
+    const distanceFromBottom = rect.bottom - clientY;
+    let scrolled = false;
+
+    if (distanceFromTop < EDGE_SCROLL_ZONE) {
+      body.scrollTop -= 10;
+      scrolled = true;
+    } else if (distanceFromBottom < EDGE_SCROLL_ZONE) {
+      body.scrollTop += 10;
+      scrolled = true;
+    }
+
+    if (scrolled) {
+      const colEl = dragState.colEl;
+      const currentMin = getMinutesFromY(colEl, clientY);
+      const snappedCurrent = Cal.date.snapMinutes(currentMin, SNAP_STEP);
+      const startMin = Math.min(dragState.anchorMin, snappedCurrent);
+      const endMin = Math.max(dragState.anchorMin, snappedCurrent);
+      updateGhost(startMin, endMin);
+    }
+
+    scrollTimer = requestAnimationFrame(autoScrollTick);
   }
 
   function openQuickCreate(date, startMin, endMin, anchorRect) {
@@ -130,7 +157,7 @@
     const dayName = new Intl.DateTimeFormat("vi-VN", { weekday: "long" }).format(d);
     const dayNum = d.getDate();
     const monthNum = d.getMonth() + 1;
-    const dateLabel = dayName + ", " + dayNum + " tháng " + monthNum + " · " + startStr + " – " + endStr;
+    const dateLabel = dayName + ", " + dayNum + " th\u00e1ng " + monthNum + " \u00b7 " + startStr + " \u2013 " + endStr;
 
     Cal.modal.openQuick({
       date: date,
@@ -144,24 +171,28 @@
   function onPointerDown(e) {
     if (e.button !== 0) return;
 
+    const target = e.target;
+    if (target.closest(".tg-event") || target.closest(".tg-nowline") || target.closest(".tg-timecol")) return;
+
     const colEl = getDayColFromPoint(e.clientX, e.clientY);
     if (!colEl) return;
 
     if (isOverEvent(colEl, e.clientY)) return;
-
-    const target = e.target;
-    if (target.closest(".tg-event") || target.closest(".tg-nowline")) return;
 
     potentialDrag = {
       colEl: colEl,
       startX: e.clientX,
       startY: e.clientY,
       startTime: Date.now(),
-      isTouch: e.pointerType === "touch"
+      isTouch: e.pointerType === "touch",
+      longPressTriggered: false
     };
 
     if (potentialDrag.isTouch) {
       longPressTimer = setTimeout(function () {
+        if (!potentialDrag) return;
+        potentialDrag.longPressTriggered = true;
+        navigator.vibrate?.(10);
         beginDrag(e);
       }, LONG_PRESS_MS);
     } else {
@@ -195,8 +226,13 @@
     document.addEventListener("keydown", onKeyDown);
 
     document.body.style.userSelect = "none";
-    document.body.style.touchAction = "none";
-    colEl.style.touchAction = "none";
+
+    if (potentialDrag.isTouch && potentialDrag.longPressTriggered) {
+      touchMoveHandler = function (te) {
+        te.preventDefault();
+      };
+      document.addEventListener("touchmove", touchMoveHandler, { passive: false });
+    }
 
     potentialDrag = null;
     if (longPressTimer) {
@@ -208,6 +244,20 @@
   function onPointerMove(e) {
     if (!dragState) return;
 
+    if (potentialDrag && !potentialDrag.longPressTriggered) {
+      const dx = e.clientX - potentialDrag.startX;
+      const dy = e.clientY - potentialDrag.startY;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      if (distance > LONG_PRESS_MOVE_THRESHOLD) {
+        if (longPressTimer) {
+          clearTimeout(longPressTimer);
+          longPressTimer = null;
+        }
+        potentialDrag = null;
+        return;
+      }
+    }
+
     const dx = e.clientX - dragState.startClientX;
     const dy = e.clientY - dragState.startClientY;
     const distance = Math.sqrt(dx * dx + dy * dy);
@@ -217,6 +267,8 @@
     }
 
     if (!dragState.moved) return;
+
+    lastPointerY = e.clientY;
 
     const colEl = dragState.colEl;
     let currentMin = getMinutesFromY(colEl, e.clientY);
@@ -257,13 +309,14 @@
     const currentMin = dragState.currentMin;
     const moved = dragState.moved;
 
-    cleanup();
-
     if (!moved) {
       const snappedStart = Cal.date.snapMinutes(anchorMin, 30);
       const start = Cal.date.minutesToHHmm(snappedStart);
       const end = Cal.date.minutesToHHmm(snappedStart + 60);
-      Cal.modal.openNew({ date: colEl.dataset.iso, start: start, end: end });
+      const ghostRect = ghostEl ? ghostEl.getBoundingClientRect() : colEl.getBoundingClientRect();
+      removeGhost();
+      cleanup();
+      openQuickCreate(colEl.dataset.iso, snappedStart, snappedStart + 60, ghostRect);
       return;
     }
 
@@ -276,13 +329,16 @@
     if (endMin > 24 * 60) endMin = 24 * 60;
 
     const ghostRect = ghostEl ? ghostEl.getBoundingClientRect() : colEl.getBoundingClientRect();
+    removeGhost();
+    cleanup();
     openQuickCreate(colEl.dataset.iso, startMin, endMin, ghostRect);
 
-    // Swallow the next click after a real drag
-    window.addEventListener("click", function swallowClick(ev) {
-      ev.stopPropagation();
-      ev.preventDefault();
-    }, { capture: true, once: true });
+    setTimeout(function () {
+      window.addEventListener("click", function swallowClick(ev) {
+        ev.stopPropagation();
+        ev.preventDefault();
+      }, { capture: true, once: true });
+    }, 0);
   }
 
   function onPointerCancel(e) {
@@ -310,7 +366,10 @@
     document.removeEventListener("pointercancel", onPointerCancel);
     document.removeEventListener("keydown", onKeyDown);
     document.body.style.userSelect = "";
-    document.body.style.touchAction = "";
+    if (touchMoveHandler) {
+      document.removeEventListener("touchmove", touchMoveHandler, { passive: false });
+      touchMoveHandler = null;
+    }
     if (dragState && dragState.colEl) {
       dragState.colEl.style.touchAction = "";
     }

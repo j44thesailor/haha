@@ -11,30 +11,50 @@
     { id: "study", name: "Học tập", color: "#ffb86b" }
   ];
 
+  const BACKUP_PREFIX = "calendar.v1.backup.";
+  let readOnly = false;
+  let saveError = false;
+  let banner = null;
+  function backupKey(){return BACKUP_PREFIX + Date.now();}
+  function pruneBackups(){const keys=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf(BACKUP_PREFIX)===0)keys.push(k);}keys.sort();while(keys.length>3){localStorage.removeItem(keys.shift());}}
+  function backupRaw(raw){try{localStorage.setItem(backupKey(),raw);pruneBackups();}catch(e){}}
+  function normalizeSettings(s){if(!s||typeof s!=="object")s={};if(!Array.isArray(s.hiddenCategories))s.hiddenCategories=[];if(typeof s.sidebarCollapsed!=="boolean")s.sidebarCollapsed=false;return s;}
+  function filterEvents(parsed){const events=Array.isArray(parsed.events)?parsed.events:[];const valid=[];let dropped=0;events.forEach(function(e){const copy=(e&&typeof e==="object")?Object.assign({},e):e;if(validateEvent(copy))valid.push(copy);else dropped++;});return {events:valid,dropped:dropped};}
+
   let state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
   const subscribers = [];
 
   function load() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== "object") return null;
-      if (parsed.schemaVersion !== SCHEMA_VERSION) return null;
-      if (!Array.isArray(parsed.events)) return null;
-      if (!parsed.settings || typeof parsed.settings !== "object") parsed.settings = {};
-      if (!Array.isArray(parsed.settings.hiddenCategories)) parsed.settings.hiddenCategories = [];
-      if (typeof parsed.settings.sidebarCollapsed !== "boolean") parsed.settings.sidebarCollapsed = false;
-      return parsed;
-    } catch (e) {
-      return null;
+    // returns object with special flags handled by init/reload
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw === null) return { __seed: true };
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch (e) {
+      backupRaw(raw); banner = "Dữ liệu cũ bị lỗi, đã sao lưu"; return { __empty: true };
     }
+    if (!parsed || typeof parsed !== "object") { backupRaw(raw); banner="Dữ liệu cũ bị lỗi, đã sao lưu"; return { __empty:true }; }
+    if (typeof parsed.schemaVersion === "number" && parsed.schemaVersion > SCHEMA_VERSION) {
+      banner = "Dữ liệu từ phiên bản mới hơn, đang ở chế độ chỉ đọc"; readOnly = true;
+      const filtered = filterEvents(parsed);
+      return { schemaVersion: parsed.schemaVersion, events: filtered.events, settings: normalizeSettings(parsed.settings), __readonly: true };
+    }
+    if (typeof parsed.schemaVersion === "number" && parsed.schemaVersion < SCHEMA_VERSION) {
+      backupRaw(raw);
+      const migrated = migrate(parsed);
+      return migrated;
+    }
+    if (parsed.schemaVersion === undefined) parsed.schemaVersion = SCHEMA_VERSION;
+    if (parsed.schemaVersion !== SCHEMA_VERSION) { backupRaw(raw); banner="Dữ liệu cũ bị lỗi, đã sao lưu"; return {__empty:true}; }
+    if (!Array.isArray(parsed.events)) { backupRaw(raw); banner="Dữ liệu cũ bị lỗi, đã sao lưu"; return {__empty:true}; }
+    const filtered = filterEvents(parsed);
+    if (filtered.dropped > 0) { backupRaw(raw); banner = "Đã bỏ " + filtered.dropped + " bản ghi không hợp lệ"; }
+    return { schemaVersion: SCHEMA_VERSION, events: filtered.events, settings: normalizeSettings(parsed.settings) };
   }
 
   function save() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {}
+    if (readOnly) { saveError = true; return false; }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); saveError = false; return true; }
+    catch (e) { saveError = true; return false; }
   }
 
   function notify() {
@@ -43,12 +63,17 @@
 
   function init() {
     const loaded = load();
-    if (loaded) {
-      state = loaded;
+    if (loaded && loaded.__seed) {
+      state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
+      seedSampleEvents(); save();
+    } else if (loaded && loaded.__empty) {
+      state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
+    } else if (loaded) {
+      state = { schemaVersion: loaded.schemaVersion || SCHEMA_VERSION, events: loaded.events || [], settings: loaded.settings || { hiddenCategories: [], sidebarCollapsed: false } };
+      if (loaded.__readonly) readOnly = true;
     } else {
       state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
-      seedSampleEvents();
-      save();
+      seedSampleEvents(); save();
     }
   }
 
@@ -126,17 +151,19 @@
     const idx = state.events.findIndex(function (e) { return e.id === id; });
     if (idx === -1) return null;
     const ev = state.events[idx];
-    if (data.title !== undefined) ev.title = String(data.title).trim();
-    if (data.date !== undefined) ev.date = data.date;
-    if (data.start !== undefined) ev.start = data.start;
-    if (data.end !== undefined) ev.end = data.end;
-    if (data.categoryId !== undefined) ev.categoryId = data.categoryId;
-    if (data.description !== undefined) ev.description = String(data.description);
-    ev.updatedAt = Date.now();
-    if (!validateEvent(ev)) return null;
+    const copy = Object.assign({}, ev);
+    if (data.title !== undefined) copy.title = String(data.title).trim();
+    if (data.date !== undefined) copy.date = data.date;
+    if (data.start !== undefined) copy.start = data.start;
+    if (data.end !== undefined) copy.end = data.end;
+    if (data.categoryId !== undefined) copy.categoryId = data.categoryId;
+    if (data.description !== undefined) copy.description = String(data.description);
+    copy.updatedAt = Date.now();
+    if (!validateEvent(copy)) return null;
+    state.events[idx] = copy;
     save();
     notify();
-    return ev;
+    return copy;
   }
 
   function deleteEvent(id) {
@@ -162,6 +189,23 @@
     notify();
   }
 
+  function setSettings(partial) {
+    if (!partial || typeof partial !== "object") partial = {};
+    if (partial.hiddenCategories !== undefined) state.settings.hiddenCategories = Array.isArray(partial.hiddenCategories) ? partial.hiddenCategories.slice() : state.settings.hiddenCategories;
+    if (partial.sidebarCollapsed !== undefined) state.settings.sidebarCollapsed = !!partial.sidebarCollapsed;
+    save();
+    notify();
+  }
+  function reload() {
+    const loaded = load();
+    if (loaded && !loaded.__seed && !loaded.__empty) {
+      state = { schemaVersion: loaded.schemaVersion || SCHEMA_VERSION, events: loaded.events || [], settings: loaded.settings || state.settings };
+      if (loaded.__readonly) readOnly = true;
+    } else if (loaded && loaded.__empty) {
+      state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
+    }
+    notify();
+  }
   function getSettings() { return state.settings; }
 
   function subscribe(fn) {
@@ -173,33 +217,54 @@
   }
 
   function exportJSON() {
-    return JSON.stringify(state, null, 2);
+    const out = Object.assign({}, state, { exportedAt: new Date().toISOString(), app: "haha-calendar" });
+    return JSON.stringify(out, null, 2);
   }
 
   function importEvents(records, mode) {
-    // records: array of event objects. mode: 'merge' | 'replace'
-    if (!Array.isArray(records)) return { added: 0, skipped: 0 };
+    if (!Array.isArray(records)) return { added: 0, updated: 0, skipped: 0, duplicatesInFile: 0 };
     let skipped = 0;
-    const valid = [];
+    const seen = {};
+    const deduped = [];
+    let duplicatesInFile = 0;
     records.forEach(function (r) {
       const copy = Object.assign({}, r);
       if (!validateEvent(copy)) { skipped++; return; }
-      valid.push(copy);
+      if (seen[copy.id]) { duplicatesInFile++; }
+      seen[copy.id] = copy;
+      // replace in deduped array
+      let idx = -1;
+      for (let i = 0; i < deduped.length; i++) { if (deduped[i].id === copy.id) { idx = i; break; } }
+      if (idx !== -1) deduped[idx] = copy; else deduped.push(copy);
     });
     if (mode === "replace") {
-      state.events = valid;
-    } else {
-      const map = {};
-      state.events.forEach(function (e) { map[e.id] = e; });
-      valid.forEach(function (e) { map[e.id] = e; });
-      state.events = Object.keys(map).map(function (k) { return map[k]; });
+      state.events = deduped.slice();
+      save(); notify();
+      return { added: deduped.length, updated: 0, skipped: skipped, duplicatesInFile: duplicatesInFile };
     }
-    save();
-    notify();
-    return { added: valid.length, skipped: skipped };
+    const map = {};
+    state.events.forEach(function (e) { map[e.id] = e; });
+    let added = 0, updated = 0;
+    deduped.forEach(function (e) {
+      if (map[e.id]) updated++; else added++;
+      map[e.id] = e;
+    });
+    state.events = Object.keys(map).map(function (k) { return map[k]; });
+    save(); notify();
+    return { added: added, updated: updated, skipped: skipped, duplicatesInFile: duplicatesInFile };
   }
 
-  function migrate() { /* placeholder for future schema versions */ }
+  function migrate(data) {
+    let out = Object.assign({}, data);
+    if (!out.schemaVersion) out.schemaVersion = 1;
+    backupRaw(JSON.stringify(data));
+    out.schemaVersion = SCHEMA_VERSION;
+    if (!Array.isArray(out.events)) out.events = [];
+    const filtered = filterEvents(out);
+    out.events = filtered.events;
+    out.settings = normalizeSettings(out.settings);
+    return out;
+  }
 
   init();
 
@@ -214,12 +279,17 @@
     deleteEvent: deleteEvent,
     setHiddenCategories: setHiddenCategories,
     setSidebarCollapsed: setSidebarCollapsed,
+    setSettings: setSettings,
     getSettings: getSettings,
     subscribe: subscribe,
     exportJSON: exportJSON,
     importEvents: importEvents,
     validateEvent: validateEvent,
     migrate: migrate,
-    getState: function () { return state; }
+    reload: reload,
+    getState: function () { return state; },
+    isReadOnly: function () { return readOnly; },
+    saveError: function () { return saveError; },
+    getBanner: function () { return banner; }
   };
 })();

@@ -175,10 +175,17 @@
       const data = { title: title, date: date, start: start, end: end, categoryId: categoryId, description: description };
       if (mode === "new") {
         Cal.store.createEvent(data);
-      } else {
-        Cal.store.updateEvent(currentEventId, data);
-      }
-      close();
+       } else {
+         const res = Cal.store.updateEvent(currentEventId, data);
+         if (res === null) {
+           // show error
+           const err = form.querySelector('[data-for="title"]') || form;
+           // Use a generic alert? Requirement: hiển thị lỗi. Use alert.
+            if (typeof Cal.toast !== "undefined") Cal.toast.show("Không lưu được: dữ liệu không hợp lệ", { type: "error" });
+           return;
+         }
+       }
+       close();
     });
 
     box.appendChild(form);
@@ -342,5 +349,34 @@
     box.style.margin = "0";
   }
 
-  Cal.modal = { openNew: openNew, openView: openView, close: close, openQuick: openQuick };
+  function openImport(info) {
+    info = info || {};
+    ensureRoot();
+    root.classList.remove("hidden");
+    root.innerHTML = "";
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+    backdrop.addEventListener("click", function () { close(); if (typeof info.onCancel === "function") info.onCancel(); });
+    const box = document.createElement("div");
+    box.className = "modal-box";
+    const h = document.createElement("h3"); h.textContent = "Nhập JSON"; box.appendChild(h);
+    const stats = document.createElement("div");
+    stats.className = "modal-meta";
+    stats.textContent = (info.fileName || "") + " — tổng: " + (info.total||0) + ", hợp lệ: " + (info.valid||0) + ", sai: " + (info.invalid||0) + ", trùng id: " + (info.duplicates||0);
+    box.appendChild(stats);
+    const actions = document.createElement("div"); actions.className = "modal-actions";
+    const mergeBtn = document.createElement("button"); mergeBtn.textContent = "Gộp"; mergeBtn.className = "btn btn-primary";
+    mergeBtn.addEventListener("click", function () { close(); if (typeof info.onMerge === "function") info.onMerge(); });
+    const replaceBtn = document.createElement("button"); replaceBtn.textContent = "Thay thế (xóa " + (info.existingCount||0) + " sự kiện hiện có)"; replaceBtn.className = "btn btn-danger";
+    if ((info.valid||0) === 0) replaceBtn.disabled = true;
+    replaceBtn.addEventListener("click", function () { close(); if (typeof info.onReplace === "function") info.onReplace(); });
+    const cancelBtn = document.createElement("button"); cancelBtn.textContent = "Hủy"; cancelBtn.className = "btn";
+    cancelBtn.addEventListener("click", function () { close(); if (typeof info.onCancel === "function") info.onCancel(); });
+    actions.appendChild(mergeBtn); actions.appendChild(replaceBtn); actions.appendChild(cancelBtn);
+    box.appendChild(actions);
+    root.appendChild(backdrop); root.appendChild(box);
+    root.onkeydown = function (e) { if (e.key === "Escape") { close(); if (typeof info.onCancel === "function") info.onCancel(); } };
+    mergeBtn.focus();
+  }
+  Cal.modal = { openNew: openNew, openView: openView, close: close, openQuick: openQuick, openImport: openImport };
 })();

@@ -16,10 +16,7 @@
   }
 
   function saveSettings() {
-    Cal.store.setHiddenCategories(state.hiddenCategories);
-    Cal.store.setSidebarCollapsed(state.sidebarCollapsed);
-  }
-
+    Cal.store.setSettings({ hiddenCategories: state.hiddenCategories, sidebarCollapsed: state.sidebarCollapsed });
   function titleForView() {
     if (state.view === "month") return Cal.date.monthTitle(state.currentDate);
     if (state.view === "week") return Cal.date.weekRangeTitle(state.currentDate);
@@ -81,7 +78,15 @@
     const sl = document.getElementById("status-left");
     const sr = document.getElementById("status-right");
     if (sl) sl.textContent = "đang xem: " + titleForView();
-    if (sr) sr.textContent = "đã lưu: " + Cal.store.allEvents().length + " sự kiện";
+    if (sr) {
+      if (Cal.store.saveError()) {
+        sr.textContent = "⚠ chưa lưu được (bộ nhớ đầy hoặc chế độ riêng tư)";
+        sr.style.color = "#ff6b6b";
+      } else {
+        sr.textContent = "đã lưu: " + Cal.store.allEvents().length + " sự kiện";
+        sr.style.color = "";
+      }
+    }
 
     // giữ vị trí cuộn của .tg-body qua mỗi lần render (Tuần/Ngày)
     if (keepScroll) {
@@ -167,6 +172,14 @@
       }
     });
 
+    window.addEventListener("storage", function (e) {
+      if (e.key === "calendar.v1") {
+        Cal.store.reload();
+        syncFromStore();
+        renderAll();
+      }
+    });
+
     Cal.store.subscribe(function () { renderAll(); });
 
     Cal.interactions.init();
@@ -212,24 +225,61 @@
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+    const n = Cal.store.allEvents().length;
+    if (Cal.toast) Cal.toast.show("Đã xuất " + n + " sự kiện", { type: "success" });
   }
 
   function importData(e) {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) { if (Cal.toast) Cal.toast.show("File quá lớn (tối đa 5MB)", { type: "error" }); e.target.value = ""; return; }
     const reader = new FileReader();
+    reader.onerror = function () { if (Cal.toast) Cal.toast.show("Không đọc được file", { type: "error" }); e.target.value = ""; };
     reader.onload = function () {
       let data;
-      try { data = JSON.parse(reader.result); } catch (err) { alert("File không hợp lệ"); e.target.value = ""; return; }
+      try { data = JSON.parse(reader.result); } catch (err) { if (Cal.toast) Cal.toast.show("File không hợp lệ", { type: "error" }); e.target.value = ""; return; }
       const records = Array.isArray(data) ? data : (data && Array.isArray(data.events) ? data.events : null);
-      if (!records) { alert("Không tìm thấy danh sách sự kiện"); e.target.value = ""; return; }
-      const choice = confirm("Gộp (OK) hay Thay thế (Cancel)?");
-      const mode = choice ? "merge" : "replace";
-      const res = Cal.store.importEvents(records, mode);
-      alert("Đã nhập: " + res.added + " sự kiện, bỏ qua " + res.skipped);
-      e.target.value = "";
+      if (!records) { if (Cal.toast) Cal.toast.show("Không tìm thấy danh sách sự kiện", { type: "error" }); e.target.value = ""; return; }
+      // compute stats
+      const seen = {};
+      let valid = 0, invalid = 0, dup = 0;
+      records.forEach(function (r) {
+        const copy = Object.assign({}, r);
+        if (!Cal.store.validateEvent(copy)) { invalid++; return; }
+        if (seen[copy.id]) dup++;
+        seen[copy.id] = true;
+        valid++;
+      });
+      Cal.modal.openImport({
+        fileName: file.name,
+        total: records.length,
+        valid: valid,
+        invalid: invalid,
+        duplicates: dup,
+        existingCount: Cal.store.allEvents().length,
+        onMerge: function () {
+          const res = Cal.store.importEvents(records, "merge");
+          if (Cal.toast) Cal.toast.show("Đã nhập: " + res.added + " thêm, " + res.updated + " cập nhật, bỏ qua " + res.skipped, { type: "success" });
+          e.target.value = "";
+        },
+        onReplace: function () {
+          const backup = Cal.store.allEvents().slice();
+          const n = backup.length;
+          const res = Cal.store.importEvents(records, "replace");
+          if (Cal.toast) {
+            const toast = Cal.toast.show("Đã thay thế " + res.added + " sự kiện", { type: "success", actionLabel: "Hoàn tác", onAction: function () {
+              // restore
+              Cal.store.importEvents(backup, "replace");
+            }, timeout: 15000 });
+          }
+          e.target.value = "";
+        },
+        onCancel: function () { e.target.value = ""; }
+      });
     };
     reader.readAsText(file);
+  }
+
   }
 
   document.addEventListener("DOMContentLoaded", init);
