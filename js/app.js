@@ -168,6 +168,8 @@
 
     Cal.store.subscribe(function () { renderAll(); });
 
+    Cal.interactions.init();
+
     renderAll();
     scrollTo8();
     // current time line update

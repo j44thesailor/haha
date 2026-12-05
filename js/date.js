@@ -100,9 +100,23 @@
     return Math.round(mins / 30) * 30;
   }
 
+  function yToMinutes(y, pxPerHour) {
+    return Math.max(0, Math.min(24 * 60, Math.floor(y / pxPerHour * 60)));
+  }
+
+  function snapMinutes(mins, step) {
+    return Math.round(mins / step) * step;
+  }
+
+  function minutesToHHmm(mins) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return String(h).padStart(2, "0") + ":" + String(m).padStart(2, "0");
+  }
+
   Cal.date = {
     pad, startOfDay, startOfWeek, startOfMonth, addDays, addMonths, isSameDay,
     toISODate, parseISODate, parseTime, toTime, formatTime, daysBetween,
-    monthTitle, weekRangeTitle, dayTitle, snap30
+    monthTitle, weekRangeTitle, dayTitle, snap30, yToMinutes, snapMinutes, minutesToHHmm
   };
 })();

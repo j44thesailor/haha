@@ -5,12 +5,16 @@
 - `js/store.js` — sole localStorage access. Depends on `Cal.date`. Exposes `Cal.store`.
 - `js/calendar-views.js` — pure render functions. Depends on `Cal.date`, `Cal.store.CATEGORIES`. Exposes `Cal.views`.
 - `js/modal.js` — modal UI. Depends on `Cal.store`, `Cal.date`. Exposes `Cal.modal`.
+- `js/interactions.js` — pointer drag logic for create/move/resize. Depends on `Cal.date`, `Cal.views.HOUR_HEIGHT`, `Cal.store.CATEGORIES`, `Cal.modal`. Exposes `Cal.interactions`.
 - `js/app.js` — UI state, listeners, wiring. Depends on all above.
 
-Dependency direction: date ← store ← views/modal ← app.
+Dependency direction: date ← store ← views/modal ← interactions ← app.
 
 ## Data flow
 action (user) → Cal.store mutation → save() → notify() → subscribers (app renderAll) → views render into DOM.
+
+Drag-create flow:
+pointerdown on empty day column → interactions tracks drag → ghost rendered live → pointerup → modal.openQuick({date,start,end,anchorRect}) → user submits → store.createEvent → notify → renderAll → overlap layout applies.
 
 ## Data schema
 localStorage key `calendar.v1` = { schemaVersion:1, events:[], settings:{ hiddenCategories, sidebarCollapsed } }.
@@ -24,9 +28,12 @@ Migration: when schemaVersion increases, add a migrate() branch in store.js that
 - Add a category: add to CATEGORIES in store.js.
 - Add an event field: update Event shape, validateEvent, createEvent/updateEvent, modal form.
 - Add recurring events: store repeating rule on event; expand in eventsForDate/eventsInRange; views unchanged.
+- Add drag-move/resize: extend interactions.js with new pointerdown handlers on .tg-event; mutate event in store on pointerup; re-render.
 
 ## Rules
 - Only store.js touches localStorage.
 - Render functions are pure: no storage access, no side effects.
 - User text rendered via textContent only.
 - Never parse "YYYY-MM-DD" with new Date(str); use Cal.date helpers.
+
+(End of file - total 32 lines)

@@ -89,6 +89,13 @@ html, body { margin: 0; padding: 0; height: 100%; font-family: "JetBrains Mono",
 .tg-event-title { font-weight: 600; }
 .tg-nowline { position: absolute; height: 1px; background: var(--now); z-index: 3; pointer-events: none; box-shadow: 0 0 6px var(--now); }
 
+.tg-ghost { position: absolute; border-radius: 4px; border-left: 3px solid; box-sizing: border-box; z-index: 5; pointer-events: none; }
+.tg-ghost-label { position: absolute; top: 2px; left: 6px; right: 6px; font-size: 10px; font-weight: 600; color: var(--text); text-shadow: 0 0 4px rgba(0,0,0,.8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.modal-quick { width: 320px; }
+.btn-link { background: transparent; border: none; color: var(--accent-2); padding: 6px 12px; font-size: 13px; font-family: inherit; cursor: pointer; text-decoration: underline; }
+.btn-link:hover { color: var(--accent); }
+
 .modal-root { position: fixed; inset: 0; z-index: 100; }
 .modal-root.hidden { display: none; }
 .modal-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.6); }
