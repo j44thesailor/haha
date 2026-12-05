@@ -171,6 +171,18 @@ function fresh(seed) {
     _byId: {},
     activeElement: null,
     createElement: function (tag) { return makeElement(tag, this); },
+    createElementNS: function (ns, tag) { 
+      const el = makeElement(tag, this);
+      el.namespaceURI = ns;
+      return el; 
+    },
+    createTextNode: function (text) {
+      return {
+        textContent: text,
+        nodeType: 3,
+        parentNode: null
+      };
+    },
     getElementById: function (id) {
       if (this._byId[id]) return this._byId[id];
       const el = this.createElement("div");
@@ -238,12 +250,14 @@ function fresh(seed) {
   const modalCode = fs.readFileSync(path.join(__dirname, "..", "js", "modal.js"), "utf8");
   const interactionsCode = fs.readFileSync(path.join(__dirname, "..", "js", "interactions.js"), "utf8");
   const toastCode = fs.readFileSync(path.join(__dirname, "..", "js", "toast.js"), "utf8");
+  const pickersCode = fs.readFileSync(path.join(__dirname, "..", "js", "pickers.js"), "utf8");
   vm.runInContext(dateCode, sandbox);
   vm.runInContext(storeCode, sandbox);
   vm.runInContext(viewsCode, sandbox);
   vm.runInContext(modalCode, sandbox);
   vm.runInContext(interactionsCode, sandbox);
   vm.runInContext(toastCode, sandbox);
+  vm.runInContext(pickersCode, sandbox);
 
   return { sandbox: sandbox, data: data, localStorage: localStorage, Cal: sandbox.window.Cal, document: doc };
 }

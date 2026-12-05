@@ -6,10 +6,11 @@
 - `js/calendar-views.js` — pure render functions. Depends on `Cal.date`, `Cal.store.CATEGORIES`. Exposes `Cal.views`.
 - `js/toast.js` — toast UI. No dependencies. Exposes `Cal.toast`.
 - `js/modal.js` — modal UI. Depends on `Cal.store`, `Cal.date`, `Cal.toast`. Exposes `Cal.modal` (incl. openImport).
+- `js/pickers.js` — custom form controls (date, time, select). Depends on `Cal.date`. Exposes `Cal.pickers`.
 - `js/interactions.js` — pointer drag logic for create/move/resize. Depends on `Cal.date`, `Cal.views.HOUR_HEIGHT`, `Cal.store.CATEGORIES`, `Cal.modal`. Exposes `Cal.interactions`.
 - `js/app.js` — UI state, listeners, wiring. Depends on all above.
 
-Dependency direction: date ← store ← views/modal ← interactions ← app.
+Dependency direction: date ← store ← views/modal/pickers ← interactions ← app.
 
 ## Data flow
 action (user) → Cal.store mutation → save() → notify() → subscribers (app renderAll) → views render into DOM.
@@ -33,6 +34,7 @@ Migration: when schemaVersion increases, add a migrate() branch in store.js that
 - Add an event field: update Event shape, validateEvent, createEvent/updateEvent, modal form.
 - Add recurring events: store `recurrence` rule on event; `expandEventInRange(ev, startISO, endISO)` in store.js expands occurrences (daily/weekly/monthly, byWeekdays, until, exdates, max 1000 steps); `eventsForDate`/`eventsInRange` expand all `state.events`; views unchanged. `Cal.store.excludeOccurrence(masterId, isoDate)` thêm ngày vào `recurrence.exdates` của master, rồi `save()` + `notify()`.
 - Add drag-move/resize: extend interactions.js with new pointerdown handlers on .tg-event; mutate event in store on pointerup; re-render.
+- Add a custom picker: implement in `js/pickers.js` under `Cal.pickers`, expose `createDatePicker`, `createTimePicker`, `createSelect`; each returns wrapper with `.value`, `.id`, `.name`, `setAttribute`, `focus()`, `addEventListener`, `dispatchEvent` compatible with validation code; uses dark-theme popovers with `--surface`, `--panel`, `--accent`, `JetBrains Mono`; only one popover open at a time; click outside or Escape closes active popover.
 
 ## Timegrid DOM (view Tuần/Ngày)
 - `.tg-body` là vùng cuộn duy nhất (`flex-direction: column`, `overflow: auto`, `scrollbar-gutter: stable`).
