@@ -271,6 +271,15 @@
       let valid = 0, invalid = 0, dup = 0;
       records.forEach(function (r) {
         const copy = Object.assign({}, r);
+        if (typeof copy.title === "string" && copy.title.length > 120) {
+          copy.title = copy.title.slice(0, 120);
+        }
+        if (typeof copy.description === "string" && copy.description.length > 2000) {
+          copy.description = copy.description.slice(0, 2000);
+        }
+        if (typeof copy.description !== "string") copy.description = "";
+        if (typeof copy.createdAt !== "number") copy.createdAt = Date.now();
+        if (typeof copy.updatedAt !== "number") copy.updatedAt = Date.now();
         if (!Cal.store.validateEvent(copy)) { invalid++; return; }
         if (seen[copy.id]) dup++;
         seen[copy.id] = true;

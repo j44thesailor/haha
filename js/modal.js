@@ -838,11 +838,15 @@
 
       const title = titleInput.value.trim();
       const categoryId = catPicker.value;
-      const finalTitle = title || "(Không có tiêu đề)";
       let ok = true;
       let firstErrorInput = null;
 
-      if (finalTitle.length > MAX_TITLE_LENGTH) {
+      if (!title) {
+        document.getElementById(titleErrId).textContent = "Tiêu đề không được để trống";
+        titleInput.setAttribute("aria-invalid", "true");
+        ok = false;
+        firstErrorInput = titleInput;
+      } else if (title.length > MAX_TITLE_LENGTH) {
         document.getElementById(titleErrId).textContent = "Tiêu đề tối đa " + MAX_TITLE_LENGTH + " ký tự";
         titleInput.setAttribute("aria-invalid", "true");
         ok = false;
@@ -854,7 +858,7 @@
         return;
       }
 
-      const data = { title: finalTitle, date: date, start: start, end: end, categoryId: categoryId, description: "" };
+      const data = { title: title, date: date, start: start, end: end, categoryId: categoryId, description: "" };
       const created = Cal.store.createEvent(data);
       if (!created) {
         if (typeof Cal.toast !== "undefined") Cal.toast.show("Không lưu được sự kiện (chế độ chỉ đọc hoặc dữ liệu lỗi)", { type: "error" });

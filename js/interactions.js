@@ -637,7 +637,24 @@
     cleanup();
 
     if (moved) {
-      Cal.store.updateEvent(eventId, { end: newEnd });
+      if (occDate) {
+        // Resize occurrence: exclude from master and create new event
+        const master = Cal.store.allEvents().find(function (e) { return e.id === eventId; });
+        if (master) {
+          Cal.store.excludeOccurrence(eventId, occDate);
+          Cal.store.createEvent({
+            title: master.title,
+            date: occDate,
+            start: newStart,
+            end: newEnd,
+            categoryId: master.categoryId,
+            description: master.description || "",
+            recurrence: null
+          });
+        }
+      } else {
+        Cal.store.updateEvent(eventId, { end: newEnd });
+      }
       setTimeout(function () {
         window.addEventListener("click", function swallowClick(ev) {
           ev.stopPropagation();
@@ -664,7 +681,24 @@
     cleanup();
 
     if (moved || dateChanged || timeChanged) {
-      Cal.store.updateEvent(eventId, { date: newDate, start: newStart, end: newEnd });
+      if (occDate) {
+        // Move occurrence: exclude from master and create new event
+        const master = Cal.store.allEvents().find(function (e) { return e.id === eventId; });
+        if (master) {
+          Cal.store.excludeOccurrence(eventId, occDate);
+          Cal.store.createEvent({
+            title: master.title,
+            date: newDate,
+            start: newStart,
+            end: newEnd,
+            categoryId: master.categoryId,
+            description: master.description || "",
+            recurrence: null
+          });
+        }
+      } else {
+        Cal.store.updateEvent(eventId, { date: newDate, start: newStart, end: newEnd });
+      }
       setTimeout(function () {
         window.addEventListener("click", function swallowClick(ev) {
           ev.stopPropagation();

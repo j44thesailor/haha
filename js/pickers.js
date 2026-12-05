@@ -607,6 +607,7 @@
           setValue(toTime(newTime));
           updateSelection(hourList, "data-hour", String(h));
           dispatchInput();
+          dispatchChange();
         }
 
         function selectMinute(m) {
@@ -615,6 +616,7 @@
           setValue(toTime(newTime));
           updateSelection(minuteList, "data-minute", String(m));
           dispatchInput();
+          dispatchChange();
         }
 
         function updateSelection(list, attr, value) {

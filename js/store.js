@@ -15,11 +15,12 @@
   let readOnly = false;
   let saveError = false;
   let banner = null;
-  function backupKey(){return BACKUP_PREFIX + Date.now();}
+  let backupCounter = 0;
+  function backupKey(){return BACKUP_PREFIX + Date.now() + "-" + (++backupCounter);}
   function pruneBackups(){const keys=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf(BACKUP_PREFIX)===0)keys.push(k);}keys.sort();while(keys.length>3){localStorage.removeItem(keys.shift());}}
   function backupRaw(raw){try{localStorage.setItem(backupKey(),raw);pruneBackups();}catch(e){}}
   function normalizeSettings(s){if(!s||typeof s!=="object")s={};if(!Array.isArray(s.hiddenCategories))s.hiddenCategories=[];if(typeof s.sidebarCollapsed!=="boolean")s.sidebarCollapsed=false;return s;}
-  function filterEvents(parsed){const events=Array.isArray(parsed.events)?parsed.events:[];const valid=[];let dropped=0;events.forEach(function(e){const copy=(e&&typeof e==="object")?Object.assign({},e):e;if(validateEvent(copy))valid.push(copy);else dropped++;});return {events:valid,dropped:dropped};}
+  function filterEvents(parsed){const events=Array.isArray(parsed.events)?parsed.events:[];const valid=[];let dropped=0;events.forEach(function(e){const copy=(e&&typeof e==="object")?Object.assign({},e):e;if(typeof copy.description!=="string")copy.description="";if(typeof copy.createdAt!=="number")copy.createdAt=Date.now();if(typeof copy.updatedAt!=="number")copy.updatedAt=Date.now();if(validateEvent(copy))valid.push(copy);else dropped++;});return {events:valid,dropped:dropped};}
 
   let state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
   const subscribers = [];
@@ -122,7 +123,8 @@
     }
     if (r.exdates !== undefined) {
       if (!Array.isArray(r.exdates)) return false;
-      r.exdates = r.exdates.filter(function (s) { return typeof s === "string" && Cal.date.parseISODate(s) !== null; });
+      var validExdates = r.exdates.filter(function (s) { return typeof s === "string" && Cal.date.parseISODate(s) !== null; });
+      if (validExdates.length !== r.exdates.length) return false;
     }
     return true;
   }
@@ -139,10 +141,10 @@
     if (Cal.date.parseTime(e.end) === null) return false;
     if (Cal.date.parseTime(e.end) <= Cal.date.parseTime(e.start)) return false;
     if (!CATEGORIES.some(function (c) { return c.id === e.categoryId; })) return false;
-    if (typeof e.description !== "string") e.description = "";
+    if (typeof e.description !== "string") return false;
     if (e.description.length > 2000) return false;
-    if (typeof e.createdAt !== "number") e.createdAt = Date.now();
-    if (typeof e.updatedAt !== "number") e.updatedAt = Date.now();
+    if (typeof e.createdAt !== "number") return false;
+    if (typeof e.updatedAt !== "number") return false;
     if (!validateRecurrence(e.recurrence, e.date)) return false;
     return true;
   }
@@ -313,8 +315,10 @@
     if (loaded && !loaded.__seed && !loaded.__empty) {
       state = { schemaVersion: loaded.schemaVersion || SCHEMA_VERSION, events: loaded.events || [], settings: loaded.settings || state.settings };
       if (loaded.__readonly) readOnly = true;
+      else readOnly = false;
     } else if (loaded && loaded.__empty) {
       state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
+      readOnly = false;
     }
     notify();
   }
@@ -348,6 +352,9 @@
       if (typeof copy.description === "string" && copy.description.length > 2000) {
         copy.description = copy.description.slice(0, 2000);
       }
+      if (typeof copy.description !== "string") copy.description = "";
+      if (typeof copy.createdAt !== "number") copy.createdAt = Date.now();
+      if (typeof copy.updatedAt !== "number") copy.updatedAt = Date.now();
       if (!validateEvent(copy)) { skipped++; return; }
       if (seen[copy.id]) { duplicatesInFile++; }
       seen[copy.id] = copy;

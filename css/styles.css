@@ -64,7 +64,7 @@ html, body { margin: 0; padding: 0; height: 100%; font-family: "JetBrains Mono",
 .month-grid { display: grid; grid-template-columns: repeat(7, 1fr); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
 .month-wd { text-align: center; padding: 8px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); text-transform: uppercase; letter-spacing: .1em; background: var(--surface); }
 .month-cell { min-height: 100px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); padding: 4px; cursor: pointer; background: var(--panel); transition: background 150ms; }
-.month-cell:nth-child(7n) { border-right: none; }
+.month-cell:nth-child(7n+7) { border-right: none; }
 .month-cell:hover { background: #1a1733; }
 .month-cell.other-month { color: var(--dim); background: var(--surface); }
 .month-cell.today { box-shadow: inset 0 0 0 1px var(--accent); }
