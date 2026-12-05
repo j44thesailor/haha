@@ -22,6 +22,7 @@ localStorage key `calendar.v1` = { schemaVersion:1, events:[], settings:{ hidden
 Backup keys: `calendar.v1.backup.<timestamp>` (max 3). Read-only mode when schemaVersion > current.
 Event: { id, title, date:"YYYY-MM-DD", start:"HH:mm", end:"HH:mm", categoryId, description, createdAt, updatedAt }.
 Categories defined in store.js.
+Event limits: title max 120 chars, description max 2000 chars (enforced in validateEvent, modal maxlength, and truncated on import).
 
 Migration: when schemaVersion increases, add a migrate() branch in store.js that transforms old data to new shape and bumps version. Keep backward compat.
 
@@ -51,6 +52,20 @@ Migration: when schemaVersion increases, add a migrate() branch in store.js that
 - **Chuột phải / thanh cuộn**: không bắt đầu kéo (`e.button !== 0`).
 - **swallowClick**: chỉ đăng ký sau kéo thực sự (moved = true), tự gỡ bằng `{ once: true }` và `setTimeout(..., 0)`.
 - Không để listener dư sau mỗi lần kéo (cleanup gỡ tất cả pointermove/pointerup/pointercancel/keydown/touchmove).
+
+## Modal accessibility & behavior (js/modal.js)
+- Single `#modal-root` from index.html; `ensureRoot()` reuses it (no duplicate IDs).
+- One global Escape handler via `root.onkeydown` per modal instance; no duplicate document-level listeners.
+- Modal box: `role="dialog"`, `aria-modal="true"`, `aria-labelledby` pointing to the heading (`h3`).
+- On open: focus Title input (form modes) or Edit button (view mode); save `lastFocusedElement` and restore on close.
+- Focus trap: Tab/Shift+Tab cycles within modal focusable elements.
+- Labels linked via `for`/`id`; validation errors use `aria-invalid` + `aria-describedby` on the input, error elements have `aria-live="polite"`.
+- On submit failure: focus first invalid field.
+- Enter in Title input submits the form (native form submit).
+- Character limits: title 120, description 2000 — enforced via `maxlength`, `validateEvent` in store, truncation on import, live counters shown when < 20 chars remaining.
+- CSS: modal `max-height: 90vh`, `overflow-y: auto`, `overflow-x: hidden`; title/meta/description have `overflow-wrap: anywhere; word-break: break-word` — never horizontal scroll.
+- When Start time changes, End time auto-adjusts preserving duration (unless user manually edited End); clamped at 23:59.
+- View modal: date formatted via `Intl.DateTimeFormat("vi-VN", {weekday:"long", day:"numeric", month:"long", year:"numeric"})`; time range shows duration "HH:mm – HH:mm (X giờ Y phút)"; category dot colored.
 
 ## Testing
 - Run `node tests/run.js` (no npm, no browser). Mini runner in `tests/run.js`, helpers in `tests/helpers.js`.

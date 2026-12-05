@@ -17,6 +17,8 @@
 
   function saveSettings() {
     Cal.store.setSettings({ hiddenCategories: state.hiddenCategories, sidebarCollapsed: state.sidebarCollapsed });
+  }
+
   function titleForView() {
     if (state.view === "month") return Cal.date.monthTitle(state.currentDate);
     if (state.view === "week") return Cal.date.weekRangeTitle(state.currentDate);
@@ -113,6 +115,9 @@
     });
     document.getElementById("btn-prev").addEventListener("click", function () { stepView(-1); });
     document.getElementById("btn-next").addEventListener("click", function () { stepView(1); });
+    document.getElementById("btn-new-event").addEventListener("click", function () {
+      Cal.modal.openNew({ date: Cal.date.toISODate(state.currentDate), start: "09:00", end: "10:00" });
+    });
 
     document.querySelectorAll(".view-switch button").forEach(function (b) {
       b.addEventListener("click", function () {
@@ -184,8 +189,12 @@
 
     Cal.interactions.init();
 
+const bannerMsg = Cal.store.getBanner();
+    if (bannerMsg !== null) {
+      Cal.toast.show(bannerMsg, { type: "error", timeout: 0 });
+    }
+
     renderAll();
-    scrollTo8();
     // current time line update (60s): chỉ di chuyển .tg-nowline, không render lại toàn bộ.
     // qua nửa đêm thì renderAll 1 lần để cập nhật "hôm nay" ở mọi view.
     let lastDayIso = Cal.date.toISODate(new Date());
@@ -278,8 +287,6 @@
       });
     };
     reader.readAsText(file);
-  }
-
   }
 
   document.addEventListener("DOMContentLoaded", init);

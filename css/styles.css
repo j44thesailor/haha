@@ -98,21 +98,22 @@ html, body { margin: 0; padding: 0; height: 100%; font-family: "JetBrains Mono",
 .btn-link { background: transparent; border: none; color: var(--accent-2); padding: 6px 12px; font-size: 13px; font-family: inherit; cursor: pointer; text-decoration: underline; }
 .btn-link:hover { color: var(--accent); }
 
-.modal-root { position: fixed; inset: 0; z-index: 100; }
+.modal-root { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 20px; }
 .modal-root.hidden { display: none; }
 .modal-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.6); }
-.modal-box { position: relative; margin: 80px auto; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); padding: 20px; width: 420px; max-width: 90vw; box-shadow: 0 0 0 1px var(--accent), 0 0 24px rgba(139,123,255,.2); }
-.modal-box h3 { margin: 0 0 12px; font-weight: 600; letter-spacing: .08em; }
-.modal-meta { color: var(--muted); margin-bottom: 8px; }
-.modal-cat { font-weight: 600; margin-bottom: 8px; color: var(--accent-2); }
-.modal-desc { margin: 8px 0; white-space: pre-wrap; color: var(--text); }
-.modal-actions { display: flex; gap: 8px; margin-top: 16px; }
+.modal-box { position: relative; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); padding: 20px; width: 420px; max-width: 90vw; max-height: 90vh; overflow-y: auto; overflow-x: hidden; box-shadow: 0 0 0 1px var(--accent), 0 0 24px rgba(139,123,255,.2); }
+.modal-box h3 { margin: 0 0 12px; font-weight: 600; letter-spacing: .08em; overflow-wrap: anywhere; word-break: break-word; }
+.modal-meta { color: var(--muted); margin-bottom: 8px; overflow-wrap: anywhere; word-break: break-word; }
+.modal-cat { font-weight: 600; margin-bottom: 8px; color: var(--accent-2); overflow-wrap: anywhere; word-break: break-word; }
+.modal-desc { margin: 8px 0; white-space: pre-wrap; color: var(--text); overflow-wrap: anywhere; word-break: break-word; }
+.modal-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
 .modal-form { display: flex; flex-direction: column; gap: 12px; }
 .form-field { display: flex; flex-direction: column; gap: 4px; }
 .form-field label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
-.form-field input, .form-field select, .form-field textarea { padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; background: var(--panel); color: var(--text); font-family: inherit; transition: box-shadow 150ms, border-color 150ms; }
+.form-field input, .form-field select, .form-field textarea { padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; background: var(--panel); color: var(--text); font-family: inherit; transition: box-shadow 150ms, border-color 150ms; overflow-wrap: anywhere; word-break: break-word; }
 .form-field input:focus, .form-field select:focus, .form-field textarea:focus { outline: none; border-color: var(--border-strong); box-shadow: 0 0 0 1px var(--accent), 0 0 12px rgba(139,123,255,.25); }
 .form-error { color: #ff6b6b; font-size: 12px; min-height: 14px; }
+.char-counter { text-align: right; }
 .btn-danger { border-color: #ff6b6b; color: #ff6b6b; background: transparent; }
 
 #status-bar { display: flex; justify-content: space-between; padding: 6px 16px; border-top: 1px solid var(--border); background: var(--surface); font-size: 11px; color: var(--dim); }
@@ -126,3 +127,12 @@ html, body { margin: 0; padding: 0; height: 100%; font-family: "JetBrains Mono",
   #sidebar { width: 200px; }
   .month-cell { min-height: 70px; }
 }
+
+/* Toast */
+.toast-container { position: fixed; right: 16px; bottom: 36px; z-index: 200; display: flex; flex-direction: column; gap: 8px; max-width: 360px; }
+.toast { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border-strong); border-left: 4px solid var(--accent); background: var(--surface); color: var(--text); box-shadow: 0 4px 16px rgba(0,0,0,.3); }
+.toast-success { border-left-color: #5fe3a1; }
+.toast-error { border-left-color: #ff6b6b; }
+.toast-msg { flex: 1; }
+.toast-action { background: transparent; border: none; color: var(--accent); cursor: pointer; font-family: inherit; font-size: 12px; }
+.toast-close { background: transparent; border: none; color: var(--text); cursor: pointer; font-size: 16px; line-height: 1; }

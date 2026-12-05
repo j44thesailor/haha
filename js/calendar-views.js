@@ -22,7 +22,6 @@
     const month = state.currentDate.getMonth();
     const first = new Date(year, month, 1);
     const start = Cal.date.startOfWeek(first);
-    const title = container.querySelector && null;
     const wrap = document.createElement("div");
     wrap.className = "mini-cal";
     const head = document.createElement("div");
@@ -309,6 +308,7 @@
     renderWeek: renderWeek,
     renderDay: renderDay,
     renderMiniCal: renderMiniCal,
+    layoutOverlaps: layoutOverlaps,
     HOUR_HEIGHT: HOUR_HEIGHT
   };
 })();

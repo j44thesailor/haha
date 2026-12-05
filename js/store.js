@@ -107,12 +107,16 @@
     if (!e || typeof e !== "object") return false;
     if (typeof e.id !== "string" || !e.id) return false;
     if (typeof e.title !== "string") return false;
+    const trimmedTitle = e.title.trim();
+    if (trimmedTitle.length === 0) return false;
+    if (e.title.length > 120) return false;
     if (!Cal.date.parseISODate(e.date)) return false;
     if (Cal.date.parseTime(e.start) === null) return false;
     if (Cal.date.parseTime(e.end) === null) return false;
     if (Cal.date.parseTime(e.end) <= Cal.date.parseTime(e.start)) return false;
     if (!CATEGORIES.some(function (c) { return c.id === e.categoryId; })) return false;
     if (typeof e.description !== "string") e.description = "";
+    if (e.description.length > 2000) return false;
     if (typeof e.createdAt !== "number") e.createdAt = Date.now();
     if (typeof e.updatedAt !== "number") e.updatedAt = Date.now();
     return true;
@@ -129,6 +133,7 @@
   }
 
   function createEvent(data) {
+    if (readOnly) { saveError = true; return null; }
     const ev = {
       id: (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : "id-" + Math.random().toString(36).slice(2),
       title: String(data.title || "").trim(),
@@ -148,6 +153,7 @@
   }
 
   function updateEvent(id, data) {
+    if (readOnly) { saveError = true; return null; }
     const idx = state.events.findIndex(function (e) { return e.id === id; });
     if (idx === -1) return null;
     const ev = state.events[idx];
@@ -167,6 +173,7 @@
   }
 
   function deleteEvent(id) {
+    if (readOnly) { saveError = true; return false; }
     const before = state.events.length;
     state.events = state.events.filter(function (e) { return e.id !== id; });
     if (state.events.length !== before) {
@@ -229,6 +236,12 @@
     let duplicatesInFile = 0;
     records.forEach(function (r) {
       const copy = Object.assign({}, r);
+      if (typeof copy.title === "string" && copy.title.length > 120) {
+        copy.title = copy.title.slice(0, 120);
+      }
+      if (typeof copy.description === "string" && copy.description.length > 2000) {
+        copy.description = copy.description.slice(0, 2000);
+      }
       if (!validateEvent(copy)) { skipped++; return; }
       if (seen[copy.id]) { duplicatesInFile++; }
       seen[copy.id] = copy;
