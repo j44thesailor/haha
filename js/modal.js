@@ -266,9 +266,27 @@
     wrap.className = "form-field";
     const lab = document.createElement("label");
     lab.textContent = labelText;
-    lab.setAttribute("for", input.id);
+    const targetId = input.id || (input.hiddenInput && input.hiddenInput.id) || (input.trigger && input.trigger.id);
+    if (targetId) lab.setAttribute("for", targetId);
     wrap.appendChild(lab);
-    wrap.appendChild(input);
+    wrap.appendChild(input.element || input);
+    const err = document.createElement("div");
+    err.className = "form-error";
+    err.id = errorId;
+    err.setAttribute("aria-live", "polite");
+    wrap.appendChild(err);
+    return wrap;
+  }
+
+  function createPickerField(labelText, picker, errorId) {
+    const wrap = document.createElement("div");
+    wrap.className = "form-field";
+    const lab = document.createElement("label");
+    lab.textContent = labelText;
+    const targetId = picker.id || (picker.hiddenInput && picker.hiddenInput.id) || (picker.trigger && picker.trigger.id);
+    if (targetId) lab.setAttribute("for", targetId);
+    wrap.appendChild(lab);
+    wrap.appendChild(picker.element);
     const err = document.createElement("div");
     err.className = "form-error";
     err.id = errorId;
@@ -318,7 +336,7 @@
     titleInput.maxLength = MAX_TITLE_LENGTH;
     titleInput.setAttribute("aria-describedby", titleErrId + " modal-title-counter");
     titleInput.setAttribute("aria-required", "true");
-    form.appendChild(createField("Tiêu đề", titleInput, titleErrId));
+    form.appendChild(createField("Ti\u00eau \u0111\u1ec1", titleInput, titleErrId));
     const titleCounter = document.createElement("div");
     titleCounter.id = "modal-title-counter";
     titleCounter.className = "char-counter";
@@ -330,93 +348,89 @@
       updateCharCounter(titleInput, "modal-title-counter", MAX_TITLE_LENGTH);
     });
 
-    const dateId = "modal-date-input";
-    const dateErrId = "modal-date-error";
-    const dateInput = document.createElement("input");
-    dateInput.type = "date";
-    dateInput.id = dateId;
-    dateInput.name = "date";
-    dateInput.value = draft.date;
-    dateInput.setAttribute("aria-describedby", dateErrId);
-    dateInput.setAttribute("aria-required", "true");
-    form.appendChild(createField("Ngày", dateInput, dateErrId));
+    const datePicker = Cal.pickers.createDatePicker({
+      id: "modal-date-input",
+      name: "date",
+      value: draft.date,
+      ariaDescribedBy: "modal-date-error",
+      ariaRequired: true
+    });
+    const dateRow = createPickerField("Ng\u00e0y", datePicker, "modal-date-error");
+    dateRow.classList.add("form-row-datetime-item");
+    form.appendChild(dateRow);
 
-    const startId = "modal-start-input";
-    const startErrId = "modal-start-error";
-    const startInput = document.createElement("input");
-    startInput.type = "time";
-    startInput.id = startId;
-    startInput.name = "start";
-    startInput.value = draft.start;
-    startInput.setAttribute("aria-describedby", startErrId);
-    startInput.setAttribute("aria-required", "true");
-    form.appendChild(createField("Bắt đầu", startInput, startErrId));
+    const startPicker = Cal.pickers.createTimePicker({
+      id: "modal-start-input",
+      name: "start",
+      value: draft.start,
+      ariaDescribedBy: "modal-start-error",
+      ariaRequired: true
+    });
+    const startRow = createPickerField("B\u1eaft \u0111\u1ea7u", startPicker, "modal-start-error");
+    startRow.classList.add("form-row-datetime-item");
+    form.appendChild(startRow);
 
-    const endId = "modal-end-input";
-    const endErrId = "modal-end-error";
-    const endInput = document.createElement("input");
-    endInput.type = "time";
-    endInput.id = endId;
-    endInput.name = "end";
-    endInput.value = draft.end;
-    endInput.setAttribute("aria-describedby", endErrId);
-    endInput.setAttribute("aria-required", "true");
-    form.appendChild(createField("Kết thúc", endInput, endErrId));
+    const endPicker = Cal.pickers.createTimePicker({
+      id: "modal-end-input",
+      name: "end",
+      value: draft.end,
+      ariaDescribedBy: "modal-end-error",
+      ariaRequired: true
+    });
+    const endRow = createPickerField("K\u1ebft th\u00fac", endPicker, "modal-end-error");
+    endRow.classList.add("form-row-datetime-item");
+    form.appendChild(endRow);
 
     let userEditedEnd = false;
     const originalDuration = Cal.date.parseTime(draft.end) - Cal.date.parseTime(draft.start);
 
-    startInput.addEventListener("change", function () {
+    startPicker.addEventListener("change", function () {
       if (!userEditedEnd) {
-        const sMin = Cal.date.parseTime(startInput.value);
+        const sMin = Cal.date.parseTime(startPicker.value);
         if (sMin !== null) {
           let newEndMin = sMin + originalDuration;
           if (newEndMin > 23 * 60 + 59) newEndMin = 23 * 60 + 59;
-          endInput.value = Cal.date.toTime(newEndMin);
+          endPicker.value = Cal.date.toTime(newEndMin);
         }
       }
     });
 
-    endInput.addEventListener("input", function () {
+    endPicker.addEventListener("input", function () {
       userEditedEnd = true;
     });
 
-    const catId = "modal-category-input";
-    const catErrId = "modal-category-error";
-    const catSelect = document.createElement("select");
-    catSelect.id = catId;
-    catSelect.name = "categoryId";
-    catSelect.setAttribute("aria-describedby", catErrId);
-    catSelect.setAttribute("aria-required", "true");
-    Cal.store.CATEGORIES.forEach(function (c) {
-      const opt = document.createElement("option");
-      opt.value = c.id;
-      opt.textContent = c.name;
-      if (c.id === draft.categoryId) opt.selected = true;
-      catSelect.appendChild(opt);
+    const catPicker = Cal.pickers.createSelect({
+      id: "modal-category-input",
+      name: "categoryId",
+      options: Cal.store.CATEGORIES.map(function (c) { return { value: c.id, label: c.name, color: c.color }; }),
+      value: draft.categoryId,
+      ariaDescribedBy: "modal-category-error",
+      ariaRequired: true
     });
-    form.appendChild(createField("Danh mục", catSelect, catErrId));
+    form.appendChild(createPickerField("Danh m\u1ee5c", catPicker, "modal-category-error"));
 
     const existingRec = draft.recurrence || null;
 
+    const recPicker = Cal.pickers.createSelect({
+      id: "modal-recurrence-input",
+      name: "recurrence",
+      options: [
+        { value: "none", label: "Không lặp" },
+        { value: "daily", label: "Hàng ngày" },
+        { value: "weekly", label: "Hàng tuần" },
+        { value: "monthly", label: "Hàng tháng" }
+      ],
+      value: existingRec ? existingRec.freq : "none",
+      ariaDescribedBy: "",
+      ariaRequired: false
+    });
     const recField = document.createElement("div");
     recField.className = "form-field";
     const recLab = document.createElement("label");
     recLab.textContent = "Lặp lại";
-    recLab.setAttribute("for", "modal-recurrence-input");
-    const recSelect = document.createElement("select");
-    recSelect.id = "modal-recurrence-input";
-    recSelect.name = "recurrence";
-    [["none", "Không lặp"], ["daily", "Hàng ngày"], ["weekly", "Hàng tuần"], ["monthly", "Hàng tháng"]]
-      .forEach(function (pair) {
-        const opt = document.createElement("option");
-        opt.value = pair[0];
-        opt.textContent = pair[1];
-        if (existingRec ? pair[0] === existingRec.freq : pair[0] === "none") opt.selected = true;
-        recSelect.appendChild(opt);
-      });
+    recLab.setAttribute("for", recPicker.id);
     recField.appendChild(recLab);
-    recField.appendChild(recSelect);
+    recField.appendChild(recPicker.element);
     form.appendChild(recField);
 
     const recBox = document.createElement("div");
@@ -468,37 +482,39 @@
     });
     recBox.appendChild(weekdayWrap);
 
+    const untilPicker = Cal.pickers.createSelect({
+      id: "modal-recurrence-until",
+      name: "recurrenceUntil",
+      options: [
+        { value: "never", label: "Không bao giờ" },
+        { value: "until", label: "Vào ngày" }
+      ],
+      value: (existingRec && existingRec.until) ? "until" : "never",
+      ariaDescribedBy: "",
+      ariaRequired: false
+    });
     const untilRow = document.createElement("div");
     untilRow.className = "recurrence-row";
     const untilLabel = document.createElement("label");
     untilLabel.textContent = "Kết thúc";
-    untilLabel.setAttribute("for", "modal-recurrence-until");
-    const untilSelect = document.createElement("select");
-    untilSelect.id = "modal-recurrence-until";
-    untilSelect.name = "recurrenceUntil";
-    [["never", "Không bao giờ"], ["until", "Vào ngày"]].forEach(function (pair) {
-      const opt = document.createElement("option");
-      opt.value = pair[0];
-      opt.textContent = pair[1];
-      if (existingRec && existingRec.until ? pair[0] === "until" : pair[0] === "never") opt.selected = true;
-      untilSelect.appendChild(opt);
-    });
+    untilLabel.setAttribute("for", untilPicker.id);
     untilRow.appendChild(untilLabel);
-    untilRow.appendChild(untilSelect);
+    untilRow.appendChild(untilPicker.element);
     recBox.appendChild(untilRow);
 
+    const untilDatePicker = Cal.pickers.createDatePicker({
+      id: "modal-recurrence-until-date",
+      name: "recurrenceUntilDate",
+      value: (existingRec && existingRec.until) ? existingRec.until : (function () {
+        const d = Cal.date.parseISODate(draft.date);
+        return d ? Cal.date.toISODate(Cal.date.addMonths(d, 1)) : "";
+      })(),
+      ariaDescribedBy: "modal-recurrence-until-error",
+      ariaRequired: false
+    });
     const untilDateRow = document.createElement("div");
     untilDateRow.className = "recurrence-row";
-    const untilDateInput = document.createElement("input");
-    untilDateInput.type = "date";
-    untilDateInput.id = "modal-recurrence-until-date";
-    untilDateInput.name = "recurrenceUntilDate";
-    untilDateInput.setAttribute("aria-describedby", "modal-recurrence-until-error");
-    untilDateInput.value = (existingRec && existingRec.until) ? existingRec.until : (function () {
-      const d = Cal.date.parseISODate(draft.date);
-      return d ? Cal.date.toISODate(Cal.date.addMonths(d, 1)) : "";
-    })();
-    untilDateRow.appendChild(untilDateInput);
+    untilDateRow.appendChild(untilDatePicker.element);
     recBox.appendChild(untilDateRow);
     const untilErr = document.createElement("div");
     untilErr.className = "form-error";
@@ -509,7 +525,7 @@
     form.appendChild(recBox);
 
     function updateRecurrenceUI() {
-      const freq = recSelect.value;
+      const freq = recPicker.value;
       if (freq === "none") {
         recBox.style.display = "none";
         return;
@@ -517,12 +533,12 @@
       recBox.style.display = "block";
       unitLabel.textContent = freq === "daily" ? "ngày" : freq === "weekly" ? "tuần" : "tháng";
       weekdayWrap.style.display = freq === "weekly" ? "flex" : "none";
-      const showUntilDate = untilSelect.value === "until";
+      const showUntilDate = untilPicker.value === "until";
       untilDateRow.style.display = showUntilDate ? "flex" : "none";
       if (!showUntilDate) untilErr.textContent = "";
     }
-    recSelect.addEventListener("change", updateRecurrenceUI);
-    untilSelect.addEventListener("change", updateRecurrenceUI);
+    recPicker.addEventListener("change", updateRecurrenceUI);
+    untilPicker.addEventListener("change", updateRecurrenceUI);
     updateRecurrenceUI();
 
     const descId = "modal-desc-input";
@@ -574,10 +590,10 @@
       form.querySelectorAll("[aria-invalid]").forEach(function (el) { el.removeAttribute("aria-invalid"); });
 
       const title = titleInput.value.trim();
-      const date = dateInput.value;
-      const start = startInput.value;
-      const end = endInput.value;
-      const categoryId = catSelect.value;
+      const date = datePicker.value;
+      const start = startPicker.value;
+      const end = endPicker.value;
+      const categoryId = catPicker.value;
       const description = descInput.value;
       let ok = true;
       let firstErrorInput = null;
@@ -601,28 +617,28 @@
       const sMin = Cal.date.parseTime(start);
       const eMin = Cal.date.parseTime(end);
       if (sMin === null) {
-        document.getElementById(startErrId).textContent = "Giờ bắt đầu không hợp lệ";
-        startInput.setAttribute("aria-invalid", "true");
+        document.getElementById("modal-start-error").textContent = "Giờ bắt đầu không hợp lệ";
+        startPicker.trigger.setAttribute("aria-invalid", "true");
         ok = false;
-        if (!firstErrorInput) firstErrorInput = startInput;
+        if (!firstErrorInput) firstErrorInput = startPicker.trigger;
       }
       if (eMin === null) {
-        document.getElementById(endErrId).textContent = "Giờ kết thúc không hợp lệ";
-        endInput.setAttribute("aria-invalid", "true");
+        document.getElementById("modal-end-error").textContent = "Giờ kết thúc không hợp lệ";
+        endPicker.trigger.setAttribute("aria-invalid", "true");
         ok = false;
-        if (!firstErrorInput) firstErrorInput = endInput;
+        if (!firstErrorInput) firstErrorInput = endPicker.trigger;
       }
       if (sMin !== null && eMin !== null && eMin <= sMin) {
-        document.getElementById(endErrId).textContent = "Giờ kết thúc phải sau giờ bắt đầu";
-        endInput.setAttribute("aria-invalid", "true");
+        document.getElementById("modal-end-error").textContent = "Giờ kết thúc phải sau giờ bắt đầu";
+        endPicker.trigger.setAttribute("aria-invalid", "true");
         ok = false;
-        if (!firstErrorInput) firstErrorInput = endInput;
+        if (!firstErrorInput) firstErrorInput = endPicker.trigger;
       }
       if (!Cal.date.parseISODate(date)) {
-        document.getElementById(dateErrId).textContent = "Ngày không hợp lệ";
-        dateInput.setAttribute("aria-invalid", "true");
+        document.getElementById("modal-date-error").textContent = "Ngày không hợp lệ";
+        datePicker.trigger.setAttribute("aria-invalid", "true");
         ok = false;
-        if (!firstErrorInput) firstErrorInput = dateInput;
+        if (!firstErrorInput) firstErrorInput = datePicker.trigger;
       }
       if (description.length > MAX_DESC_LENGTH) {
         document.getElementById(descErrId).textContent = "Mô tả tối đa " + MAX_DESC_LENGTH + " ký tự";
@@ -632,7 +648,7 @@
       }
 
       let recurrence = null;
-      const freq = recSelect.value;
+      const freq = recPicker.value;
       if (freq !== "none") {
         const interval = parseInt(intervalInput.value, 10);
         const intervalValid = Number.isInteger(interval) && interval >= 1 && interval <= 365;
@@ -650,20 +666,20 @@
           });
           recurrence.byWeekdays = days;
         }
-        if (untilSelect.value === "until") {
-          const ud = untilDateInput.value;
+        if (untilPicker.value === "until") {
+          const ud = untilDatePicker.value;
           const udDate = Cal.date.parseISODate(ud);
           const baseDate = Cal.date.parseISODate(date);
           if (!udDate) {
             untilErr.textContent = "Ngày kết thúc không hợp lệ";
-            untilDateInput.setAttribute("aria-invalid", "true");
+            untilDatePicker.trigger.setAttribute("aria-invalid", "true");
             ok = false;
-            if (!firstErrorInput) firstErrorInput = untilDateInput;
+            if (!firstErrorInput) firstErrorInput = untilDatePicker.trigger;
           } else if (baseDate && udDate.getTime() < baseDate.getTime()) {
             untilErr.textContent = "Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu";
-            untilDateInput.setAttribute("aria-invalid", "true");
+            untilDatePicker.trigger.setAttribute("aria-invalid", "true");
             ok = false;
-            if (!firstErrorInput) firstErrorInput = untilDateInput;
+            if (!firstErrorInput) firstErrorInput = untilDatePicker.trigger;
           } else {
             recurrence.until = ud;
           }
@@ -772,21 +788,15 @@
       updateCharCounter(titleInput, "modal-quick-title-counter", MAX_TITLE_LENGTH);
     });
 
-    const catId = "modal-quick-category-input";
-    const catErrId = "modal-quick-category-error";
-    const catSelect = document.createElement("select");
-    catSelect.id = catId;
-    catSelect.name = "categoryId";
-    catSelect.setAttribute("aria-describedby", catErrId);
-    catSelect.setAttribute("aria-required", "true");
-    Cal.store.CATEGORIES.forEach(function (c) {
-      const opt = document.createElement("option");
-      opt.value = c.id;
-      opt.textContent = c.name;
-      if (c.id === "work") opt.selected = true;
-      catSelect.appendChild(opt);
+    const catPicker = Cal.pickers.createSelect({
+      id: "modal-quick-category-input",
+      name: "categoryId",
+      options: Cal.store.CATEGORIES.map(function (c) { return { value: c.id, label: c.name, color: c.color }; }),
+      value: "work",
+      ariaDescribedBy: "modal-quick-category-error",
+      ariaRequired: true
     });
-    form.appendChild(createField("Danh mục", catSelect, catErrId));
+    form.appendChild(createPickerField("Danh m\u1ee5c", catPicker, "modal-quick-category-error"));
 
     const actions = document.createElement("div");
     actions.className = "modal-actions";
@@ -827,7 +837,7 @@
       form.querySelectorAll("[aria-invalid]").forEach(function (el) { el.removeAttribute("aria-invalid"); });
 
       const title = titleInput.value.trim();
-      const categoryId = catSelect.value;
+      const categoryId = catPicker.value;
       const finalTitle = title || "(Không có tiêu đề)";
       let ok = true;
       let firstErrorInput = null;

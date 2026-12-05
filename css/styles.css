@@ -102,13 +102,12 @@ html, body { margin: 0; padding: 0; height: 100%; font-family: "JetBrains Mono",
 .modal-root { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 20px; }
 .modal-root.hidden { display: none; }
 .modal-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.6); }
-.modal-box { position: relative; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); padding: 20px; width: 420px; max-width: 90vw; max-height: 90vh; overflow-y: auto; overflow-x: hidden; box-shadow: 0 0 0 1px var(--accent), 0 0 24px rgba(139,123,255,.2); }
-.modal-box h3 { margin: 0 0 12px; font-weight: 600; letter-spacing: .08em; overflow-wrap: anywhere; word-break: break-word; }
+.modal-box { position: relative; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); padding: 20px; width: 460px; max-width: 90vw; max-height: 90vh; overflow-y: auto; overflow-x: hidden; box-shadow: 0 0 0 1px var(--accent), 0 0 24px rgba(139,123,255,.2); display: flex; flex-direction: column; }
+.modal-box h3 { margin: 0 0 12px; font-weight: 600; letter-spacing: .08em; overflow-wrap: anywhere; word-break: break-word; flex-shrink: 0; }
 .modal-meta { color: var(--muted); margin-bottom: 8px; overflow-wrap: anywhere; word-break: break-word; }
 .modal-cat { font-weight: 600; margin-bottom: 8px; color: var(--accent-2); overflow-wrap: anywhere; word-break: break-word; }
 .modal-desc { margin: 8px 0; white-space: pre-wrap; color: var(--text); overflow-wrap: anywhere; word-break: break-word; }
-.modal-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
-.modal-form { display: flex; flex-direction: column; gap: 12px; }
+.modal-form { display: flex; flex-direction: column; gap: 12px; flex: 1; overflow-y: auto; min-height: 0; }
 .form-field { display: flex; flex-direction: column; gap: 4px; }
 .form-field label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
 .form-field input, .form-field select, .form-field textarea { padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; background: var(--panel); color: var(--text); font-family: inherit; transition: box-shadow 150ms, border-color 150ms; overflow-wrap: anywhere; word-break: break-word; }
@@ -116,6 +115,15 @@ html, body { margin: 0; padding: 0; height: 100%; font-family: "JetBrains Mono",
 .form-error { color: #ff6b6b; font-size: 12px; min-height: 14px; }
 .char-counter { text-align: right; }
 .btn-danger { border-color: #ff6b6b; color: #ff6b6b; background: transparent; }
+
+.form-row-datetime { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 8px; }
+.form-row-datetime-item { min-width: 0; }
+@media (max-width: 480px) {
+  .form-row-datetime { grid-template-columns: 1fr; }
+  .form-row-datetime-item { width: 100%; }
+}
+
+.modal-actions { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; flex-shrink: 0; padding-top: 12px; border-top: 1px solid var(--border); }
 
 .modal-recurrence { color: var(--accent-2); font-size: 12px; margin: 4px 0 8px; overflow-wrap: anywhere; word-break: break-word; }
 
