@@ -116,6 +116,24 @@ html, body { margin: 0; padding: 0; height: 100%; font-family: "JetBrains Mono",
 .char-counter { text-align: right; }
 .btn-danger { border-color: #ff6b6b; color: #ff6b6b; background: transparent; }
 
+.modal-recurrence { color: var(--accent-2); font-size: 12px; margin: 4px 0 8px; overflow-wrap: anywhere; word-break: break-word; }
+
+.recurrence-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.recurrence-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.recurrence-row label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
+.recurrence-interval { width: 72px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-family: inherit; font-size: 13px; }
+.recurrence-interval:focus { outline: none; border-color: var(--border-strong); box-shadow: 0 0 0 1px var(--accent), 0 0 12px rgba(139,123,255,.25); }
+.recurrence-unit { color: var(--text); font-size: 13px; }
+.recurrence-row select, .recurrence-row input[type="date"] { padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-family: inherit; font-size: 13px; }
+.recurrence-row select:focus, .recurrence-row input[type="date"]:focus { outline: none; border-color: var(--border-strong); box-shadow: 0 0 0 1px var(--accent), 0 0 12px rgba(139,123,255,.25); }
+
+.weekday-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.weekday-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 12px; cursor: pointer; transition: border-color 150ms, color 150ms, background 150ms, box-shadow 150ms; user-select: none; }
+.weekday-pill:hover { border-color: var(--border-strong); }
+.weekday-pill input { position: absolute; opacity: 0; width: 0; height: 0; }
+.weekday-pill input:checked + span { color: #fff; }
+.weekday-pill:has(input:checked) { border-color: var(--border-strong); background: var(--accent); box-shadow: 0 0 12px rgba(139,123,255,.3); }
+
 #status-bar { display: flex; justify-content: space-between; padding: 6px 16px; border-top: 1px solid var(--border); background: var(--surface); font-size: 11px; color: var(--dim); }
 
 /* scrollbars */

@@ -4,6 +4,7 @@
 
   let root = null;
   let currentEventId = null;
+  let currentOccDate = null;
   let mode = "view";
   let draft = null;
   let lastFocusedElement = null;
@@ -29,6 +30,7 @@
     root.classList.add("hidden");
     root.innerHTML = "";
     currentEventId = null;
+    currentOccDate = null;
     mode = "view";
     draft = null;
     focusTrapElements = [];
@@ -66,6 +68,7 @@
   function openNew(prefill) {
     mode = "new";
     currentEventId = null;
+    currentOccDate = null;
     draft = {
       title: "",
       date: prefill.date,
@@ -78,11 +81,12 @@
     renderForm();
   }
 
-  function openView(id) {
+  function openView(id, occDate) {
     const ev = Cal.store.allEvents().find(function (e) { return e.id === id; });
     if (!ev) return;
     mode = "view";
     currentEventId = id;
+    currentOccDate = occDate || null;
     draft = Object.assign({}, ev);
     lastFocusedElement = document.activeElement;
     renderView(ev);
@@ -111,6 +115,31 @@
     }).format(d);
   }
 
+  var WEEKDAY_NAMES = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+  var WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+  function formatDateShort(isoDate) {
+    const d = Cal.date.parseISODate(isoDate);
+    if (!d) return isoDate;
+    return Cal.date.pad(d.getDate()) + "/" + Cal.date.pad(d.getMonth() + 1) + "/" + d.getFullYear();
+  }
+
+  function describeRecurrence(r) {
+    if (!r) return "";
+    var unit = r.freq === "daily" ? "ngày" : r.freq === "weekly" ? "tuần" : "tháng";
+    var text;
+    if (r.freq === "weekly" && Array.isArray(r.byWeekdays) && r.byWeekdays.length > 0) {
+      var days = WEEKDAY_ORDER.filter(function (d) { return r.byWeekdays.indexOf(d) !== -1; })
+        .map(function (d) { return WEEKDAY_NAMES[d]; });
+      var head = r.interval === 1 ? "hàng tuần" : "mỗi " + r.interval + " tuần";
+      text = "↻ Lặp " + head + " (" + days.join(", ") + ")";
+    } else {
+      text = "↻ Lặp mỗi " + r.interval + " " + unit;
+    }
+    if (r.until) text += ", đến " + formatDateShort(r.until);
+    return text;
+  }
+
   function renderView(ev) {
     ensureRoot();
     root.classList.remove("hidden");
@@ -129,10 +158,18 @@
     title.textContent = ev.title;
     box.appendChild(title);
 
+    const shownDate = currentOccDate || ev.date;
     const meta = document.createElement("div");
     meta.className = "modal-meta";
-    meta.textContent = formatDateVN(ev.date) + "  " + ev.start + " – " + ev.end + " (" + formatDuration(ev.start, ev.end) + ")";
+    meta.textContent = formatDateVN(shownDate) + "  " + ev.start + " – " + ev.end + " (" + formatDuration(ev.start, ev.end) + ")";
     box.appendChild(meta);
+
+    if (ev.recurrence) {
+      const rec = document.createElement("div");
+      rec.className = "modal-recurrence";
+      rec.textContent = describeRecurrence(ev.recurrence);
+      box.appendChild(rec);
+    }
 
     const cat = document.createElement("div");
     cat.className = "modal-cat";
@@ -158,33 +195,65 @@
 
     const actions = document.createElement("div");
     actions.className = "modal-actions";
-    const editBtn = document.createElement("button");
-    editBtn.textContent = "Sửa";
-    editBtn.className = "btn";
-    editBtn.addEventListener("click", function () { mode = "edit"; renderForm(); });
-    const delBtn = document.createElement("button");
-    delBtn.textContent = "Xóa";
-    delBtn.className = "btn btn-danger";
-    delBtn.addEventListener("click", function () {
-      if (confirm("Xóa sự kiện này?")) {
+
+    function buildDefaultActions() {
+      actions.innerHTML = "";
+      const editBtn = document.createElement("button");
+      editBtn.textContent = "Sửa";
+      editBtn.className = "btn";
+      editBtn.addEventListener("click", function () { mode = "edit"; renderForm(); });
+      const delBtn = document.createElement("button");
+      delBtn.textContent = "Xóa";
+      delBtn.className = "btn btn-danger";
+      delBtn.addEventListener("click", function () {
+        if (ev.recurrence) buildDeleteOptions();
+        else if (confirm("Xóa sự kiện này?")) { Cal.store.deleteEvent(currentEventId); close(); }
+      });
+      const closeBtn = document.createElement("button");
+      closeBtn.textContent = "Đóng";
+      closeBtn.className = "btn";
+      closeBtn.addEventListener("click", close);
+      actions.appendChild(editBtn);
+      actions.appendChild(delBtn);
+      actions.appendChild(closeBtn);
+      setupFocusTrap(box);
+      editBtn.focus();
+    }
+
+    function buildDeleteOptions() {
+      actions.innerHTML = "";
+      const onlyBtn = document.createElement("button");
+      onlyBtn.textContent = "Xóa chỉ ngày này";
+      onlyBtn.className = "btn btn-danger";
+      onlyBtn.addEventListener("click", function () {
+        Cal.store.excludeOccurrence(currentEventId, currentOccDate || ev.date);
+        close();
+      });
+      const allBtn = document.createElement("button");
+      allBtn.textContent = "Xóa toàn bộ chuỗi";
+      allBtn.className = "btn btn-danger";
+      allBtn.addEventListener("click", function () {
         Cal.store.deleteEvent(currentEventId);
         close();
-      }
-    });
-    const closeBtn = document.createElement("button");
-    closeBtn.textContent = "Đóng";
-    closeBtn.className = "btn";
-    closeBtn.addEventListener("click", close);
-    actions.appendChild(editBtn);
-    actions.appendChild(delBtn);
-    actions.appendChild(closeBtn);
+      });
+      const cancelBtn = document.createElement("button");
+      cancelBtn.textContent = "Hủy";
+      cancelBtn.className = "btn";
+      cancelBtn.addEventListener("click", function () { buildDefaultActions(); });
+      actions.appendChild(onlyBtn);
+      actions.appendChild(allBtn);
+      actions.appendChild(cancelBtn);
+      setupFocusTrap(box);
+      onlyBtn.focus();
+    }
+
+    buildDefaultActions();
     box.appendChild(actions);
 
     root.appendChild(backdrop);
     root.appendChild(box);
 
     setupFocusTrap(box);
-    editBtn.focus();
 
     root.onkeydown = function (e) {
       if (e.key === "Escape") close();
@@ -328,6 +397,134 @@
     });
     form.appendChild(createField("Danh mục", catSelect, catErrId));
 
+    const existingRec = draft.recurrence || null;
+
+    const recField = document.createElement("div");
+    recField.className = "form-field";
+    const recLab = document.createElement("label");
+    recLab.textContent = "Lặp lại";
+    recLab.setAttribute("for", "modal-recurrence-input");
+    const recSelect = document.createElement("select");
+    recSelect.id = "modal-recurrence-input";
+    recSelect.name = "recurrence";
+    [["none", "Không lặp"], ["daily", "Hàng ngày"], ["weekly", "Hàng tuần"], ["monthly", "Hàng tháng"]]
+      .forEach(function (pair) {
+        const opt = document.createElement("option");
+        opt.value = pair[0];
+        opt.textContent = pair[1];
+        if (existingRec ? pair[0] === existingRec.freq : pair[0] === "none") opt.selected = true;
+        recSelect.appendChild(opt);
+      });
+    recField.appendChild(recLab);
+    recField.appendChild(recSelect);
+    form.appendChild(recField);
+
+    const recBox = document.createElement("div");
+    recBox.className = "recurrence-box";
+
+    const recRow = document.createElement("div");
+    recRow.className = "recurrence-row";
+    const intervalLabel = document.createElement("label");
+    intervalLabel.textContent = "Lặp mỗi";
+    intervalLabel.setAttribute("for", "modal-recurrence-interval");
+    const intervalInput = document.createElement("input");
+    intervalInput.type = "number";
+    intervalInput.id = "modal-recurrence-interval";
+    intervalInput.name = "recurrenceInterval";
+    intervalInput.min = "1";
+    intervalInput.max = "365";
+    intervalInput.value = String((existingRec && existingRec.interval) || 1);
+    intervalInput.className = "recurrence-interval";
+    intervalInput.setAttribute("aria-describedby", "modal-recurrence-interval-error");
+    const unitLabel = document.createElement("span");
+    unitLabel.className = "recurrence-unit";
+    recRow.appendChild(intervalLabel);
+    recRow.appendChild(intervalInput);
+    recRow.appendChild(unitLabel);
+    recBox.appendChild(recRow);
+    const intervalErr = document.createElement("div");
+    intervalErr.className = "form-error";
+    intervalErr.id = "modal-recurrence-interval-error";
+    intervalErr.setAttribute("aria-live", "polite");
+    recBox.appendChild(intervalErr);
+
+    const weekdayWrap = document.createElement("div");
+    weekdayWrap.className = "weekday-pills";
+    const startDow = (function () { const d = Cal.date.parseISODate(draft.date); return d ? d.getDay() : 1; })();
+    const selectedDays = (existingRec && Array.isArray(existingRec.byWeekdays)) ? existingRec.byWeekdays.slice() : [startDow];
+    WEEKDAY_ORDER.forEach(function (wd) {
+      const lab = document.createElement("label");
+      lab.className = "weekday-pill";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.value = String(wd);
+      cb.id = "modal-recurrence-wd-" + wd;
+      if (selectedDays.indexOf(wd) !== -1) cb.checked = true;
+      const span = document.createElement("span");
+      span.textContent = WEEKDAY_NAMES[wd];
+      lab.appendChild(cb);
+      lab.appendChild(span);
+      weekdayWrap.appendChild(lab);
+    });
+    recBox.appendChild(weekdayWrap);
+
+    const untilRow = document.createElement("div");
+    untilRow.className = "recurrence-row";
+    const untilLabel = document.createElement("label");
+    untilLabel.textContent = "Kết thúc";
+    untilLabel.setAttribute("for", "modal-recurrence-until");
+    const untilSelect = document.createElement("select");
+    untilSelect.id = "modal-recurrence-until";
+    untilSelect.name = "recurrenceUntil";
+    [["never", "Không bao giờ"], ["until", "Vào ngày"]].forEach(function (pair) {
+      const opt = document.createElement("option");
+      opt.value = pair[0];
+      opt.textContent = pair[1];
+      if (existingRec && existingRec.until ? pair[0] === "until" : pair[0] === "never") opt.selected = true;
+      untilSelect.appendChild(opt);
+    });
+    untilRow.appendChild(untilLabel);
+    untilRow.appendChild(untilSelect);
+    recBox.appendChild(untilRow);
+
+    const untilDateRow = document.createElement("div");
+    untilDateRow.className = "recurrence-row";
+    const untilDateInput = document.createElement("input");
+    untilDateInput.type = "date";
+    untilDateInput.id = "modal-recurrence-until-date";
+    untilDateInput.name = "recurrenceUntilDate";
+    untilDateInput.setAttribute("aria-describedby", "modal-recurrence-until-error");
+    untilDateInput.value = (existingRec && existingRec.until) ? existingRec.until : (function () {
+      const d = Cal.date.parseISODate(draft.date);
+      return d ? Cal.date.toISODate(Cal.date.addMonths(d, 1)) : "";
+    })();
+    untilDateRow.appendChild(untilDateInput);
+    recBox.appendChild(untilDateRow);
+    const untilErr = document.createElement("div");
+    untilErr.className = "form-error";
+    untilErr.id = "modal-recurrence-until-error";
+    untilErr.setAttribute("aria-live", "polite");
+    recBox.appendChild(untilErr);
+
+    form.appendChild(recBox);
+
+    function updateRecurrenceUI() {
+      const freq = recSelect.value;
+      if (freq === "none") {
+        recBox.style.display = "none";
+        return;
+      }
+      recBox.style.display = "block";
+      unitLabel.textContent = freq === "daily" ? "ngày" : freq === "weekly" ? "tuần" : "tháng";
+      weekdayWrap.style.display = freq === "weekly" ? "flex" : "none";
+      const showUntilDate = untilSelect.value === "until";
+      untilDateRow.style.display = showUntilDate ? "flex" : "none";
+      if (!showUntilDate) untilErr.textContent = "";
+    }
+    recSelect.addEventListener("change", updateRecurrenceUI);
+    untilSelect.addEventListener("change", updateRecurrenceUI);
+    updateRecurrenceUI();
+
     const descId = "modal-desc-input";
     const descErrId = "modal-desc-error";
     const descInput = document.createElement("textarea");
@@ -433,12 +630,53 @@
         ok = false;
         if (!firstErrorInput) firstErrorInput = descInput;
       }
+
+      let recurrence = null;
+      const freq = recSelect.value;
+      if (freq !== "none") {
+        const interval = parseInt(intervalInput.value, 10);
+        const intervalValid = Number.isInteger(interval) && interval >= 1 && interval <= 365;
+        if (!intervalValid) {
+          intervalErr.textContent = "Lặp mỗi phải là số nguyên từ 1 đến 365";
+          intervalInput.setAttribute("aria-invalid", "true");
+          ok = false;
+          if (!firstErrorInput) firstErrorInput = intervalInput;
+        }
+        recurrence = { freq: freq, interval: intervalValid ? interval : 1 };
+        if (freq === "weekly") {
+          const days = [];
+          weekdayWrap.querySelectorAll("input[type=checkbox]").forEach(function (cb) {
+            if (cb.checked) days.push(parseInt(cb.value, 10));
+          });
+          recurrence.byWeekdays = days;
+        }
+        if (untilSelect.value === "until") {
+          const ud = untilDateInput.value;
+          const udDate = Cal.date.parseISODate(ud);
+          const baseDate = Cal.date.parseISODate(date);
+          if (!udDate) {
+            untilErr.textContent = "Ngày kết thúc không hợp lệ";
+            untilDateInput.setAttribute("aria-invalid", "true");
+            ok = false;
+            if (!firstErrorInput) firstErrorInput = untilDateInput;
+          } else if (baseDate && udDate.getTime() < baseDate.getTime()) {
+            untilErr.textContent = "Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu";
+            untilDateInput.setAttribute("aria-invalid", "true");
+            ok = false;
+            if (!firstErrorInput) firstErrorInput = untilDateInput;
+          } else {
+            recurrence.until = ud;
+          }
+        } else {
+          recurrence.until = null;
+        }
+      }
       if (!ok) {
         if (firstErrorInput) firstErrorInput.focus();
         return;
       }
 
-      const data = { title: title, date: date, start: start, end: end, categoryId: categoryId, description: description };
+      const data = { title: title, date: date, start: start, end: end, categoryId: categoryId, description: description, recurrence: recurrence };
       if (mode === "new") {
         Cal.store.createEvent(data);
       } else {
@@ -471,6 +709,7 @@
     const { date, start, end, anchorRect, dateLabel } = options;
     mode = "quick";
     currentEventId = null;
+    currentOccDate = null;
     draft = { title: "", date: date, start: start, end: end, categoryId: "work", description: "" };
 
     ensureRoot();

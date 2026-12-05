@@ -89,6 +89,7 @@
         ev.style.borderLeftColor = catColor(e.categoryId);
         ev.textContent = e.title;
         ev.dataset.eventId = e.id;
+        ev.dataset.occDate = e.date;
         list.appendChild(ev);
       });
       if (dayEvents.length > max) {
@@ -271,6 +272,7 @@
         const time = document.createElement("div"); time.className = "tg-event-time"; time.textContent = it.ev.start + " – " + it.ev.end;
         ev.appendChild(title); ev.appendChild(time);
         ev.dataset.eventId = it.ev.id;
+        ev.dataset.occDate = it.ev.date;
         col.appendChild(ev);
       });
       grid.appendChild(col);

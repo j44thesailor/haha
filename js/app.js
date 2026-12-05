@@ -143,7 +143,7 @@
     const vc = document.getElementById("view-container");
     vc.addEventListener("click", function (e) {
       const evEl = e.target.closest("[data-event-id]");
-      if (evEl) { Cal.modal.openView(evEl.dataset.eventId); return; }
+      if (evEl) { Cal.modal.openView(evEl.dataset.eventId, evEl.dataset.occDate); return; }
       const more = e.target.closest(".month-more");
       if (more) {
         state.currentDate = Cal.date.parseISODate(more.dataset.iso);

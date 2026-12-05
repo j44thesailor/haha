@@ -67,6 +67,9 @@ Migration: when schemaVersion increases, add a migrate() branch in store.js that
 - CSS: modal `max-height: 90vh`, `overflow-y: auto`, `overflow-x: hidden`; title/meta/description have `overflow-wrap: anywhere; word-break: break-word` — never horizontal scroll.
 - When Start time changes, End time auto-adjusts preserving duration (unless user manually edited End); clamped at 23:59.
 - View modal: date formatted via `Intl.DateTimeFormat("vi-VN", {weekday:"long", day:"numeric", month:"long", year:"numeric"})`; time range shows duration "HH:mm – HH:mm (X giờ Y phút)"; category dot colored.
+- Recurrence form: `renderForm()` có select **Lặp lại** (`none`/`daily`/`weekly`/`monthly`); khi khác `none` hiện `.recurrence-box` gồm input số **Lặp mỗi** (`interval` 1..365, nhãn đơn vị động), hàng `.weekday-pills` (chỉ `weekly`, checkbox T2..CN giá trị 1..6,0, mặc định tick thứ của ngày bắt đầu), select **Kết thúc** (`never`/`until`) + `<input type="date">` (mặc định +1 tháng, validate `until >= date`). Submit đóng gói `recurrence` (hoặc `null`) truyền vào `createEvent`/`updateEvent`.
+- View modal: nếu `ev.recurrence` hiển thị dòng `.modal-recurrence` mô tả quy tắc (vd "↻ Lặp mỗi 2 ngày, đến 31/12/2026"). Nút **Xóa** trên sự kiện lặp thay `confirm` bằng 3 nút trong `.modal-actions`: "Xóa chỉ ngày này" (`excludeOccurrence(masterId, occDate)`), "Xóa toàn bộ chuỗi" (`deleteEvent(masterId)`), "Hủy".
+- `openView(id, occDate)` nhận thêm ngày occurrence (từ `data-occ-date` trên `.month-event`/`.tg-event`); sửa occurrence (`mode==="edit"`) nạp dữ liệu master event để sửa toàn chuỗi.
 
 ## Testing
 - Run `node tests/run.js` (no npm, no browser). Mini runner in `tests/run.js`, helpers in `tests/helpers.js`.
