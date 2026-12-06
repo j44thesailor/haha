@@ -101,6 +101,8 @@ html, body { margin: 0; padding: 0; height: 100%; overflow-x: hidden; font-famil
   .tg-event:hover { background: rgba(139,123,255,.25); }
   .tg-event:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent), 0 0 8px rgba(139,123,255,.3); z-index: 5; }
   .tg-event-title { font-weight: 600; }
+  .tg-event-short { padding: 1px 6px; }
+  .tg-event-short .tg-event-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tg-resize-handle { position: absolute; bottom: 0; left: 0; right: 0; height: 6px; cursor: ns-resize; background: transparent; z-index: 1; }
   .tg-nowline { position: absolute; height: 1px; background: var(--now); z-index: 3; pointer-events: none; box-shadow: 0 0 6px var(--now); }
 

@@ -297,12 +297,19 @@
           ev.style.background = catColor(it.ev.categoryId) + "26";
           ev.style.borderLeftColor = catColor(it.ev.categoryId);
           ev.style.top = (it.startMin / 60 * HOUR_HEIGHT) + "px";
-          ev.style.height = ((it.endMin - it.startMin) / 60 * HOUR_HEIGHT) + "px";
+          const hPx = (it.endMin - it.startMin) / 60 * HOUR_HEIGHT;
+          ev.style.height = hPx + "px";
           ev.style.left = (colIdx / total * 100) + "%";
           ev.style.width = (100 / total) + "%";
           const title = document.createElement("div"); title.className = "tg-event-title"; title.textContent = (it.ev.recurrence ? "↻ " : "") + it.ev.title;
-          const time = document.createElement("div"); time.className = "tg-event-time"; time.textContent = it.ev.start + " – " + it.ev.end;
-          ev.appendChild(title); ev.appendChild(time);
+          ev.appendChild(title);
+          if (hPx < 30) {
+            ev.classList.add("tg-event-short");
+            ev.setAttribute("title", it.ev.start + " \u2013 " + it.ev.end + " \u00b7 " + it.ev.title);
+          } else {
+            const time = document.createElement("div"); time.className = "tg-event-time"; time.textContent = it.ev.start + " \u2013 " + it.ev.end;
+            ev.appendChild(time);
+          }
           const resizeHandle = document.createElement("div");
           resizeHandle.className = "tg-resize-handle";
           ev.appendChild(resizeHandle);

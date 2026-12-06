@@ -63,6 +63,7 @@ Migration: when schemaVersion increases, add a migrate() branch in store.js that
 - `app.js renderAll`: lưu `.tg-body.scrollTop` trước khi render và khôi phục sau (chỉ Tuần/Ngày); `scrollTo8()` chỉ chạy khi mở app lần đầu và khi đổi từ view khác sang Tuần/Ngày.
 - Mini-calendar: `renderMiniCal` nhận `events` và hiện chấm (`.mini-dot`) dưới ngày có sự kiện (theo `hiddenCategories`); `app.js` tự gọi `Cal.store.eventsInRange` cho đúng 42 ô của mini-calendar rồi truyền vào (render vẫn thuần).
 - `setInterval` 60s: chỉ cập nhật `top` của `.tg-nowline`; phát hiện qua nửa đêm (`toISODate` đổi) thì `renderAll()` 1 lần để cập nhật "hôm nay" ở mọi view.
+- Sự kiện ngắn (cao < 30px): thêm class `.tg-event-short` (giảm padding, tiêu đề 1 dòng ellipsis), ẩn dòng giờ và đặt `title="HH:mm – HH:mm · Tên"` để xem đầy đủ khi rê chuột.
 
 ## Interactions (create/move/resize) — `js/interactions.js`
 - **Click không kéo** (moved = false): mở `Cal.modal.openQuick` với khung 1 giờ, làm tròn 30 phút; ghost hiển thị đúng khung giờ khi popover mở, tự biến mất khi đóng/hủy/lưu/Esc (gọi `removeGhost` trong cleanup).

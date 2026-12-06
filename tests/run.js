@@ -2341,6 +2341,29 @@ test("S7.3: mini-calendar hiện chấm cho ngày có sự kiện theo danh mụ
   assert(t2 !== null && t2.querySelector(".mini-dot") === null, "ẩn hết danh mục -> không còn chấm");
 });
 
+// ==================== S7.4: SỰ KIỆN NGẮN TRONG TUẦN/NGÀY ====================
+
+test("S7.4: sự kiện ngắn (<30px) ẩn dòng giờ, giảm padding và có title đầy đủ", function () {
+  const { Cal, document } = fresh(EMPTY);
+  const container = document.createElement("div");
+  const state = { currentDate: new Date(2026, 0, 16), hiddenCategories: [] };
+  const events = [
+    { id: "s", title: "Ngắn", date: "2026-01-16", start: "09:00", end: "09:15", categoryId: "work", description: "", createdAt: 1, updatedAt: 1 },
+    { id: "l", title: "Dài", date: "2026-01-16", start: "11:00", end: "12:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1 }
+  ];
+  Cal.views.renderWeek(container, state, events);
+  const evs = container.querySelectorAll(".tg-event");
+  let shortEv = null, longEv = null;
+  for (let i = 0; i < evs.length; i++) {
+    if (evs[i].classList.contains("tg-event-short")) shortEv = evs[i];
+    else longEv = evs[i];
+  }
+  assert(shortEv !== null, "sự kiện ngắn có class tg-event-short");
+  assertEqual(shortEv.getAttribute("title"), "09:00 \u2013 09:15 \u00b7 Ngắn", "title đầy đủ");
+  assert(shortEv.querySelector(".tg-event-time") === null, "ẩn dòng giờ cho sự kiện ngắn");
+  assert(longEv !== null && longEv.querySelector(".tg-event-time") !== null, "sự kiện dài vẫn hiện dòng giờ");
+});
+
 let pass = 0, fail = 0, knownFail = 0, knownPass = 0;
 for (const r of results) {
   const isKnown = KNOWN_FAILING.has(r.name);
