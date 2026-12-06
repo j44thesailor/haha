@@ -815,7 +815,7 @@ test("modal: Escape closes modal and returns focus", function () {
 test("modal: import replace -> undo toast restores previous events", function () {
   // This tests the onReplace callback in app.js which passes backup to importEvents
   const { Cal } = fresh(EMPTY);
-  Cal.store.createEvent({ title: "Original", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work" });
+  Cal.store.createEvent({ title: "Original", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1 });
   const backup = Cal.store.allEvents().slice();
   assertEqual(backup.length, 1);
   assertEqual(backup[0].title, "Original");
@@ -831,6 +831,76 @@ test("modal: import replace -> undo toast restores previous events", function ()
   Cal.store.importEvents(backup, "replace");
   assertEqual(Cal.store.allEvents().length, 1);
   assertEqual(Cal.store.allEvents()[0].title, "Original");
+});
+
+test("modal: renderForm mounts modal and is not hidden", function () {
+  const { Cal, document } = fresh(EMPTY);
+  Cal.modal.openNew({ date: "2026-01-01", start: "09:00", end: "10:00" });
+  const root = document.getElementById("modal-root");
+  assert(!root.classList.contains("hidden"), "modal root should not be hidden");
+  assert(root.children.length > 0, "modal root should have children");
+  Cal.modal.close();
+});
+
+test("modal: renderForm mounts all picker triggers in DOM", function () {
+  const { Cal, document } = fresh(EMPTY);
+  Cal.modal.openNew({ date: "2026-01-01", start: "09:00", end: "10:00" });
+  const root = document.getElementById("modal-root");
+  // 5 visible pickers (date, start, end, category, recurrence) + 2 recurrence box pickers (until, untilDate)
+  const triggers = root.querySelectorAll(".picker-trigger");
+  assertEqual(triggers.length, 7, "should mount 7 picker triggers (date,start,end,category,recurrence,until,untilDate)");
+  Cal.modal.close();
+});
+
+test("modal: renderForm mounts hidden inputs for all 5 fields", function () {
+  const { Cal, document } = fresh(EMPTY);
+  Cal.modal.openNew({ date: "2026-01-01", start: "09:00", end: "10:00" });
+  const root = document.getElementById("modal-root");
+  assert(root.querySelector("#modal-date-input"), "date hidden input should exist");
+  assert(root.querySelector("#modal-start-input"), "start hidden input should exist");
+  assert(root.querySelector("#modal-end-input"), "end hidden input should exist");
+  assert(root.querySelector("#modal-category-input"), "category hidden input should exist");
+  assert(root.querySelector("#modal-recurrence-input"), "recurrence hidden input should exist");
+  Cal.modal.close();
+});
+
+test("modal: renderForm mounts labels for all 5 fields", function () {
+  const { Cal, document } = fresh(EMPTY);
+  Cal.modal.openNew({ date: "2026-01-01", start: "09:00", end: "10:00" });
+  const root = document.getElementById("modal-root");
+  function collectAll(node) {
+    const out = [];
+    function walk(n) { if (!n || !n.children) return; for (const c of n.children) { out.push(c); walk(c); } }
+    walk(node);
+    return out;
+  }
+  const all = collectAll(root);
+  const texts = all.map(function (n) { return n.textContent || ""; });
+  assert(texts.indexOf("Ti\u00eau \u0111\u1ec1") !== -1, "Ti\u00eau \u0111\u1ec1 label");
+  assert(texts.indexOf("Ng\u00e0y") !== -1, "Ng\u00e0y label");
+  assert(texts.indexOf("B\u1eaft \u0111\u1ea7u") !== -1, "B\u1eaft \u0111\u1ea7u label");
+  assert(texts.indexOf("K\u1ebft th\u00fac") !== -1, "K\u1ebft th\u00fac label");
+  assert(texts.indexOf("Danh m\u1ee5c") !== -1, "Danh m\u1ee5c label");
+  assert(texts.indexOf("L\u1eb7p l\u1ea1i") !== -1, "L\u1eb7p l\u1ea1i label");
+  Cal.modal.close();
+});
+
+test("modal: renderForm mounts title input and description textarea", function () {
+  const { Cal, document } = fresh(EMPTY);
+  Cal.modal.openNew({ date: "2026-01-01", start: "09:00", end: "10:00" });
+  const root = document.getElementById("modal-root");
+  assert(root.querySelector("#modal-title-input"), "title input should exist");
+  assert(root.querySelector("#modal-desc-input"), "description textarea should exist");
+  function collectAll(node) {
+    const out = [];
+    function walk(n) { if (!n || !n.children) return; for (const c of n.children) { out.push(c); walk(c); } }
+    walk(node);
+    return out;
+  }
+  const all = collectAll(root);
+  const saveBtn = all.find(function (n) { return (n.textContent || "") === "Lưu"; });
+  assert(saveBtn, "Lưu button should exist");
+  Cal.modal.close();
 });
 
 // ==================== APP.JS TESTS ====================
@@ -1266,6 +1336,191 @@ test("validateEvent: accepts valid recurrence", function () {
   assert(Cal.store.validateEvent(ev2) === true, "valid weekly should pass");
   assert(Cal.store.validateEvent(ev3) === true, "valid monthly should pass");
   assert(Cal.store.validateEvent(ev4) === true, "valid infinite should pass");
+});
+
+// ==================== RECURRENCE S2: NHẢY KHOẢNG ====================
+
+function makeRng(seed) {
+  return function () {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+}
+function randInt(rng, min, max) { return min + Math.floor(rng() * (max - min + 1)); }
+function isLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+
+// Bản tham chiếu brute force: duyệt từ ngày gốc, không nhảy, chỉ dừng khi vượt qua khoảng/until.
+function bruteExpand(cal, ev, startISO, endISO) {
+  if (!ev.recurrence) return (ev.date >= startISO && ev.date <= endISO) ? [ev] : [];
+  const r = ev.recurrence;
+  const out = [];
+  const exdates = {};
+  (r.exdates || []).forEach(function (d) { if (typeof d === "string") exdates[d] = true; });
+  const startD = cal.date.parseISODate(startISO);
+  const endD = cal.date.parseISODate(endISO);
+  const base = cal.date.parseISODate(ev.date);
+  const untilD = r.until ? cal.date.parseISODate(r.until) : null;
+  function emit(d) {
+    const iso = cal.date.toISODate(d);
+    if (d >= startD && d <= endD && !exdates[iso]) out.push({ date: iso, masterId: ev.id, isOccurrence: true });
+  }
+  if (r.freq === "weekly" && Array.isArray(r.byWeekdays) && r.byWeekdays.length > 0) {
+    const weekStart = cal.date.startOfWeek(base);
+    for (let w = 0; w <= 100000; w++) {
+      const ws = cal.date.addDays(weekStart, w * r.interval * 7);
+      if (ws > endD || (untilD && ws > untilD)) break;
+      for (let i = 0; i < r.byWeekdays.length; i++) {
+        const wd = r.byWeekdays[i];
+        const pos = wd === 0 ? 6 : wd - 1;
+        const cand = cal.date.addDays(ws, pos);
+        if (cand < base) continue;
+        if (untilD && cand > untilD) continue;
+        if (cand > endD) continue;
+        emit(cand);
+      }
+    }
+  } else {
+    for (let k = 0; k <= 100000; k++) {
+      let cur;
+      if (r.freq === "daily") cur = cal.date.addDays(base, k * r.interval);
+      else if (r.freq === "monthly") cur = cal.date.addMonths(base, k * r.interval);
+      else cur = cal.date.addDays(base, k * r.interval * 7);
+      if (untilD && cur > untilD) break;
+      if (cur > endD) break;
+      emit(cur);
+    }
+  }
+  return out;
+}
+function datesOf(occs) { return occs.map(function (o) { return o.date; }).sort(); }
+
+test("recurrence S2: daily tạo 1200 ngày trước vẫn có đúng 1 occurrence hôm nay", function () {
+  const { Cal } = fresh(EMPTY);
+  const today = new Date();
+  const base = Cal.date.toISODate(Cal.date.addDays(today, -1200));
+  const isoToday = Cal.date.toISODate(today);
+  Cal.store.createEvent({
+    title: "Daily cũ", date: base, start: "09:00", end: "10:00", categoryId: "work",
+    recurrence: { freq: "daily", interval: 1, until: null }
+  });
+  const events = Cal.store.eventsInRange(isoToday, isoToday);
+  assertEqual(events.length, 1, "phải có đúng 1 occurrence hôm nay");
+  assertEqual(events[0].date, isoToday);
+  assertEqual(typeof events[0].masterId, "string", "masterId phải là id của sự kiện gốc");
+  assert(events[0].isOccurrence === true, "đánh dấu isOccurrence");
+});
+
+test("recurrence S2: weekly byWeekdays [1,3,5] interval 2, tạo 5 năm trước, đúng tuần chẵn/lẻ trong tháng được hỏi", function () {
+  const { Cal } = fresh(EMPTY);
+  const today = new Date();
+  const base = Cal.date.toISODate(Cal.date.addDays(today, -5 * 365));
+  Cal.store.createEvent({
+    title: "Tuần chẵn/lẻ", date: base, start: "09:00", end: "10:00", categoryId: "work",
+    recurrence: { freq: "weekly", interval: 2, byWeekdays: [1, 3, 5], until: null }
+  });
+  const y = today.getFullYear();
+  const m = today.getMonth();
+  const startD = new Date(y, m, 1);
+  const endD = new Date(y, m + 1, 0);
+  const startIso = Cal.date.toISODate(startD);
+  const endIso = Cal.date.toISODate(endD);
+  const baseD = Cal.date.parseISODate(base);
+  // Tham chiếu: duyệt tuần từ tuần của ngày gốc, bước 2 tuần, lấy Thứ 2/4/6 trong tháng được hỏi
+  const weekStart = Cal.date.startOfWeek(baseD);
+  const expected = [];
+  for (let w = 0; w <= 400; w++) {
+    const ws = Cal.date.addDays(weekStart, w * 14);
+    if (ws > endD) break;
+    for (const wd of [1, 3, 5]) {
+      const pos = wd === 0 ? 6 : wd - 1;
+      const cand = Cal.date.addDays(ws, pos);
+      const d = new Date(cand);
+      if (d < baseD || d < startD || d > endD) continue;
+      expected.push(Cal.date.toISODate(cand));
+    }
+  }
+  const events = Cal.store.eventsInRange(startIso, endIso);
+  assertEqual(datesOf(events).join(","), expected.join(","), "khớp các ngày của đúng tuần chẵn/lẻ trong tháng");
+  events.forEach(function (e) { assert(e.isOccurrence === true && typeof e.masterId === "string"); });
+});
+
+test("recurrence S2: monthly ngày 31 tạo 5 năm trước → tháng 2 là 28/29 đúng nhuận, tháng 4 là 30", function () {
+  const { Cal } = fresh(EMPTY);
+  const today = new Date();
+  const baseYear = today.getFullYear() - 5;
+  const base = Cal.date.toISODate(new Date(baseYear, 0, 31));
+  let leapYear = baseYear;
+  while (!isLeap(leapYear)) leapYear++;
+  Cal.store.createEvent({
+    title: "Ngày 31 mỗi tháng", date: base, start: "09:00", end: "10:00", categoryId: "work",
+    recurrence: { freq: "monthly", interval: 1, until: leapYear + "-12-31" }
+  });
+  const febNonLeap = Cal.store.eventsInRange(baseYear + "-02-01", baseYear + "-02-28");
+  assertEqual(febNonLeap.length, 1, "tháng 2 không nhuận");
+  assertEqual(febNonLeap[0].date, baseYear + "-02-28");
+  const febLeap = Cal.store.eventsInRange(leapYear + "-02-01", leapYear + "-02-29");
+  assertEqual(febLeap.length, 1, "tháng 2 năm nhuận");
+  assertEqual(febLeap[0].date, leapYear + "-02-29");
+  const apr = Cal.store.eventsInRange(leapYear + "-04-01", leapYear + "-04-30");
+  assertEqual(apr.length, 1, "tháng 4");
+  assertEqual(apr[0].date, leapYear + "-04-30");
+});
+
+test("recurrence S2: until nằm trước khoảng được hỏi → mảng rỗng; exdates vẫn loại đúng ngày", function () {
+  const { Cal } = fresh(EMPTY);
+  Cal.store.createEvent({
+    title: "Đã kết thúc", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work",
+    recurrence: { freq: "daily", interval: 1, until: "2026-01-05" }
+  });
+  assertEqual(Cal.store.eventsInRange("2026-02-01", "2026-02-10").length, 0, "until trước khoảng phải trả về mảng rỗng");
+});
+
+test("recurrence S2: exdates vẫn loại đúng ngày trong khoảng", function () {
+  const { Cal } = fresh(EMPTY);
+  Cal.store.createEvent({
+    title: "Có exdates", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work",
+    recurrence: { freq: "daily", interval: 1, until: "2026-01-10", exdates: ["2026-01-03", "2026-01-07"] }
+  });
+  const events = Cal.store.eventsInRange("2026-01-01", "2026-01-10");
+  assertEqual(events.length, 8, "10 ngày trừ 2 exdates = 8");
+  assert(events.every(function (e) { return e.date !== "2026-01-03" && e.date !== "2026-01-07"; }), "exdates đã bị loại");
+});
+
+test("recurrence S2: thuật toán mới trùng với brute force trên 200 ngày, seed cố định, 3 freq", function () {
+  const rng = makeRng(20261205);
+  const freqs = ["daily", "weekly", "monthly"];
+  let checked = 0;
+  for (let t = 0; t < 60; t++) {
+    const { Cal } = fresh(EMPTY);
+    const anchor = Cal.date.parseISODate("2026-06-15");
+    const freq = freqs[t % 3];
+    const base = Cal.date.toISODate(Cal.date.addDays(anchor, randInt(rng, -400, 400)));
+    const interval = freq === "monthly" ? randInt(rng, 1, 12) : randInt(rng, 1, 10);
+    const rec = { freq: freq, interval: interval, until: null, exdates: [] };
+    if (freq === "weekly" && rng() < 0.5) rec.byWeekdays = [1, 3, 5];
+    if (rng() < 0.5) rec.until = Cal.date.toISODate(Cal.date.addDays(Cal.date.parseISODate(base), randInt(rng, 0, 400)));
+    if (rng() < 0.5) {
+      const n = randInt(rng, 1, 3);
+      rec.exdates = [];
+      for (let i = 0; i < n; i++) rec.exdates.push(Cal.date.toISODate(Cal.date.addDays(anchor, randInt(rng, -100, 100))));
+    }
+    const ev = Cal.store.createEvent({
+      title: "bf " + t, date: base, start: "09:00", end: "10:00", categoryId: "work", recurrence: rec
+    });
+    assert(ev !== null, "sự kiện mẫu phải hợp lệ");
+    const startD = Cal.date.addDays(anchor, randInt(rng, -100, 100));
+    const startIso = Cal.date.toISODate(startD);
+    const endIso = Cal.date.toISODate(Cal.date.addDays(startD, 199));
+    const got = Cal.store.eventsInRange(startIso, endIso);
+    const want = bruteExpand(Cal, { id: "x", title: "bf", date: base, start: "09:00", end: "10:00", categoryId: "work", recurrence: rec }, startIso, endIso);
+    assertEqual(datesOf(got).join(","), datesOf(want).join(","), "case " + t + " freq=" + freq + " interval=" + interval);
+    got.forEach(function (e) {
+      assertEqual(e.isOccurrence, true, "isOccurrence");
+      assertEqual(typeof e.masterId, "string", "masterId");
+    });
+    checked++;
+  }
+  assertEqual(checked, 60);
 });
 
 // ==================== INTERACTIONS DRAG-MOVE/RESIZE TESTS ====================

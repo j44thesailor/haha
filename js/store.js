@@ -157,6 +157,8 @@
     return Cal.date.addDays(d, r.interval * 7);
   }
 
+  const SAFE_STEPS = 2000;
+
   function expandEventInRange(ev, startISO, endISO) {
     if (!ev.recurrence) {
       return (ev.date >= startISO && ev.date <= endISO) ? [ev] : [];
@@ -171,7 +173,6 @@
     const endD = Cal.date.parseISODate(endISO);
     const base = Cal.date.parseISODate(ev.date);
     const untilD = r.until ? Cal.date.parseISODate(r.until) : null;
-    const LIMIT = 1000;
 
     function emit(d) {
       const iso = Cal.date.toISODate(d);
@@ -182,8 +183,14 @@
 
     if (r.freq === "weekly" && Array.isArray(r.byWeekdays) && r.byWeekdays.length > 0) {
       const weekStart = Cal.date.startOfWeek(base);
-      for (let w = 0; w <= LIMIT; w++) {
+      const startWeek = Cal.date.startOfWeek(startD);
+      const weeksBetween = Cal.date.daysBetween(weekStart, startWeek) / 7;
+      let w = Math.max(0, Math.floor(weeksBetween / r.interval) - 1);
+      let steps = 0;
+      for (;; w++) {
+        if (steps++ > SAFE_STEPS) break;
         const ws = Cal.date.addDays(weekStart, w * r.interval * 7);
+        if (ws > endD || (untilD && ws > untilD)) break;
         for (let i = 0; i < r.byWeekdays.length; i++) {
           const wd = r.byWeekdays[i];
           const pos = wd === 0 ? 6 : wd - 1;
@@ -193,11 +200,19 @@
           if (cand > endD) continue;
           emit(cand);
         }
-        if (ws > endD || (untilD && ws > untilD)) break;
-        if (w >= LIMIT) break;
       }
     } else {
-      for (let k = 0; k <= LIMIT; k++) {
+      let k;
+      if (r.freq === "monthly") {
+        const monthsBetween = (startD.getFullYear() - base.getFullYear()) * 12 + (startD.getMonth() - base.getMonth());
+        k = Math.max(0, Math.floor(monthsBetween / r.interval) - 1);
+      } else {
+        const stepDays = r.freq === "daily" ? r.interval : r.interval * 7;
+        k = Math.max(0, Math.floor(Cal.date.daysBetween(base, startD) / stepDays) - 1);
+      }
+      let steps = 0;
+      for (;; k++) {
+        if (steps++ > SAFE_STEPS) break;
         let cur;
         if (r.freq === "daily") cur = Cal.date.addDays(base, k * r.interval);
         else if (r.freq === "monthly") cur = Cal.date.addMonths(base, k * r.interval);
@@ -205,7 +220,6 @@
         if (untilD && cur > untilD) break;
         if (cur > endD) break;
         emit(cur);
-        if (k >= LIMIT) break;
       }
     }
     return out;
