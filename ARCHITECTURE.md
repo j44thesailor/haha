@@ -10,9 +10,13 @@
 - `js/interactions.js` — pointer drag logic for create/move/resize. Depends on `Cal.date`, `Cal.views.HOUR_HEIGHT`, `Cal.store.CATEGORIES`, `Cal.modal`. Exposes `Cal.interactions`.
 - `js/ai.js` — trợ lý AI (logic, không DOM): dựng prompt, gọi LLM (OpenAI-compatible `POST {baseUrl}/chat/completions`), parse + validate JSON, phát hiện trùng lịch. Depends on `Cal.date`, `Cal.store`. Exposes `Cal.ai`.
 - `js/ai-ui.js` — ô chat `#ai-form`, bảng xem trước/xác nhận `#ai-panel`, form cài đặt API key. Depends on `Cal.ai`, `Cal.store`, `Cal.date`, `Cal.toast`. Exposes `Cal.aiUI` (`init({onNavigate})`).
+- `js/firebase-config.js` — đặt `Cal.firebaseConfig` (công khai theo thiết kế). Thiếu file/rỗng → app chạy chưa đăng nhập, nút đăng nhập ẩn.
+- `js/sync-core.js` — logic đồng bộ THUẦN (không import Firebase, test được với backend giả). Depends on `Cal.store` (+ `Cal.toast` khi hiện thông báo). Exposes `Cal.sync` (`init`, `signIn`, `signOut`, `getStatus`, `getInfo`, `subscribe`, `attachBackend`, `setUnavailable`, `setOnline`, `createController`, `mergeEvents`, `signature`).
+- `js/sync.js` — `<script type="module">`: nạp Firebase (app/auth/firestore) từ `https://www.gstatic.com/firebasejs/12.11.0/` bằng `import()` trong try/catch, dựng backend và gọi `Cal.sync.attachBackend`. Lỗi nạp → `Cal.sync.setUnavailable`, app vẫn chạy.
+- `js/sync-ui.js` — nút tài khoản `#btn-account` + menu `#account-menu` (Đăng xuất) + chỉ báo `#status-sync`. Depends on `Cal.sync`, `Cal.toast`. Exposes `Cal.syncUI` (`init`).
 - `js/app.js` — UI state, listeners, wiring. Depends on all above.
 
-Dependency direction: date ← store ← views/modal/pickers ← interactions ← ai ← ai-ui ← app.
+Dependency direction: date ← store ← views/modal/pickers ← interactions ← ai ← ai-ui ← sync-core ← sync-ui ← app (sync.js là module độc lập, chỉ giao tiếp qua `Cal.sync`).
 
 ## Data flow
 action (user) → Cal.store mutation → save() → notify() → subscribers (app renderAll) → views render into DOM.
@@ -26,6 +30,20 @@ action (user) → Cal.store mutation → save() → notify() → subscribers (ap
 - `Cal.store.expandEventInRange` được export để kiểm tra trùng với chuỗi lặp (56 ngày đầu).
 - Lỗi được phân loại qua `err.code`: `no_key`, `no_config`, `auth`, `rate`, `model`, `http`, `network`, `timeout`, `empty`, `bad_format`.
 - DOM: `#ai-dock` (giữa `#view-container` và `#status-bar`) chứa `#ai-panel` + `#ai-form`. Toast đặt `bottom: 110px` để không che ô chat.
+
+## Đồng bộ đám mây (Firebase Auth + Firestore)
+- **Phạm vi**: chỉ Auth (Google) + Firestore. Không Analytics/Hosting/Storage, không npm/bundler. Firestore Security Rules ở `firestore.rules` (publish thủ công, xem README).
+- **Mô hình dữ liệu**: một tài liệu mỗi người dùng: `users/{uid}/calendar/state` = `{ events: [...], settings: { hiddenCategories }, schemaVersion, updatedAt: serverTimestamp }`. Rules chỉ cho chủ sở hữu đọc/ghi đúng tài liệu này, kiểm tra `events is list`, `schemaVersion is int`, `updatedAt == request.time`, và từ chối mọi đường dẫn khác. KHÔNG đẩy: cài đặt AI (`calendar.v1.ai`), `sidebarCollapsed`, `view`. Nguồn payload duy nhất: `Cal.store.getSyncPayload()` (whitelist + chỉ sự kiện qua `validateEvent`).
+- **API mới của store** (store vẫn không biết gì về Firebase): `applyRemoteState(state)` (validate như `importEvents`: cắt độ dài, bỏ bản ghi hỏng, khử trùng id; từ chối khi chỉ đọc / `schemaVersion` mới hơn / toàn bản ghi hỏng; lưu rồi `notify("remote")`), `getSyncPayload()`, `backupState()`/`restoreBackup(key)` (dùng cơ chế backup `calendar.v1.backup.*` có sẵn), `getSyncMeta()`/`setSyncMeta()`, `isPristineSeed()`. `notify(source)` truyền thêm nguồn cho subscriber: `undefined` = cục bộ, `"remote"` = từ đám mây, `"storage"` = tab khác; `sync-core` bỏ qua `"remote"` và `"storage"` → không có vòng lặp echo.
+- **Key localStorage riêng `calendar.v1.sync`** (chỉ store.js đọc/ghi): `{ uid, lastRemoteMs, dirty, pristineSeed }`. Không chứa dữ liệu lịch. `dirty` giữ qua lần tải lại để thay đổi làm offline vẫn được đẩy sau đó; `pristineSeed` = dữ liệu chỉ là sự kiện mẫu tự sinh.
+- **Luồng đẩy (local → cloud)**: store `notify()` → so `signature` (JSON chuẩn hóa events+hiddenCategories) với trạng thái đã đồng bộ; khác thì `dirty` → debounce 1s → `writeDoc` cả tài liệu. Chỉ 1 lần ghi cùng lúc; thay đổi thêm trong lúc ghi được đẩy sau khi được xác nhận. Lỗi mạng: thử lại 5s/15s/60s hoặc ngay khi sự kiện `online`; `permission-denied` không thử lại. Quá ~800 KB cảnh báo; quá ~950 KB từ chối ghi.
+- **Luồng nhận (cloud → local)**: `onSnapshot`; bỏ qua snapshot `hasPendingWrites` (echo của chính mình) và `fromCache`; bỏ qua nếu `updatedAt` cũ hơn mốc đã biết; bỏ qua nếu nội dung trùng bản vừa đẩy; bỏ qua nếu đang có thay đổi cục bộ chưa đẩy (last-write-wins); còn lại → `applyRemoteState`. Dữ liệu không hợp lệ → bỏ qua + toast cảnh báo + trạng thái lỗi; `schemaVersion` đám mây mới hơn → tạm dừng, không ghi.
+- **Đối chiếu sau khi đăng nhập** (snapshot máy chủ đầu tiên): (1) tài khoản khác với tài khoản đã gắn với máy → sao lưu, thay bằng dữ liệu tài khoản mới (không trộn); (2) đám mây chưa có tài liệu → đẩy dữ liệu máy (trừ khi chỉ có dữ liệu mẫu); (3) cùng tài khoản: không `dirty` → nhận bản đám mây; `dirty` và đám mây chưa đổi từ lần sync cuối → đẩy; cả hai cùng đổi → gộp; (4) lần đầu trên máy: máy trống/chỉ dữ liệu mẫu → nhận đám mây; đám mây rỗng → đẩy; hai bên khác nhau → **gộp theo `id`, `updatedAt` mới hơn thắng (bằng nhau → bản đám mây)**, sao lưu bản trên máy, đẩy bản gộp, toast "Hoàn tác" (khôi phục bản trên máy; vì đó là thay đổi cục bộ nên đám mây cũng được cập nhật theo).
+- **Chế độ chỉ đọc**: `isReadOnly()` → không đăng ký lắng nghe, không ghi, `applyRemoteState` từ chối.
+- **Trạng thái** (`Cal.sync.getStatus()`): `signed-out | syncing | synced | offline | error`; `getInfo()` thêm `message`, `available`, `configured`, `user`. `#status-sync` hiện ✓/⟳/⚠.
+- **Đăng nhập**: `signInWithPopup`; nếu `auth/popup-blocked` hoặc môi trường không hỗ trợ → `signInWithRedirect`. Lưu ý: redirect có thể không chạy trên trình duyệt chặn lưu trữ bên thứ ba vì `authDomain` (`*.firebaseapp.com`) khác tên miền GitHub Pages.
+- **Giới hạn đã biết**: last-write-wins theo cả tài liệu; xóa không có tombstone (sự kiện đã xóa có thể sống lại khi gộp/khi hai bên cùng đổi); `updatedAt` theo đồng hồ thiết bị; toàn bộ lịch trong 1 tài liệu (<1 MiB); thay đổi từ xa đến khi máy này có thay đổi chưa đẩy sẽ bị ghi đè bởi bản của máy này; đăng xuất không xóa lịch trên máy.
+- **Thêm trường vào sự kiện**: ngoài các bước ở "Guides", không cần sửa gì ở sync (payload là sự kiện đã validate); khi tăng `schemaVersion` hãy cập nhật `firestore.rules` nếu đổi cấu trúc cấp cao.
 
 ## Chuyển tháng (view Tháng & mini-calendar)
 - `app.js monthStepDate(from, delta)`: `addMonths` rồi đặt `currentDate` về **ngày 1** của tháng đích (hoặc về **hôm nay** nếu tháng đích là tháng hiện tại) → tránh trôi ngày 31/1 → 28/2 → 28/3. Dùng cho `stepView` (view Tháng) và nút ‹ › của mini-calendar.
@@ -52,7 +70,7 @@ pointerdown on empty day column → interactions tracks drag → ghost rendered 
 ## Data schema
 localStorage key `calendar.v1` = { schemaVersion:1, events:[], settings:{ hiddenCategories, sidebarCollapsed, view } }.
 `settings.view` là `"month"|"week"|"day"` (mặc định `"month"` khi thiếu/sai — xem `normalizeSettings`); KHÔNG lưu `currentDate` (app luôn mở ở hôm nay). `setSettings` nhận `view` hợp lệ; đổi view qua `app.js` gọi `saveSettings()`.
-Backup keys: `calendar.v1.backup.<timestamp>` (max 3). Read-only mode when schemaVersion > current.
+Backup keys: `calendar.v1.backup.<timestamp>` (max 3). Metadata đồng bộ: `calendar.v1.sync` (xem mục Đồng bộ đám mây). Read-only mode when schemaVersion > current.
 Event: { id, title, date:"YYYY-MM-DD", start:"HH:mm", end:"HH:mm", categoryId, description, createdAt, updatedAt, recurrence }.
 recurrence: null, hoặc { freq:"daily"|"weekly"|"monthly", interval:number(1..365), byWeekdays?:number[] (0..6), until?:string|null, exdates?:string[] }.
 Categories defined in store.js.

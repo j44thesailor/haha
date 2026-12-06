@@ -12,15 +12,17 @@
   ];
 
   const AI_STORAGE_KEY = "calendar.v1.ai";
+  const SYNC_META_KEY = "calendar.v1.sync"; // metadata đồng bộ (uid, lastRemoteMs, dirty, pristineSeed) — KHÔNG chứa dữ liệu lịch
   const BACKUP_PREFIX = "calendar.v1.backup.";
 let readOnly = false;
 let saveError = false;
 let lastReason = null;
 let banner = null;
 let backupCounter = 0;
+let pristineSeed = false; // true khi dữ liệu chỉ là sự kiện mẫu do app tự tạo và chưa bị chỉnh sửa
   function backupKey(){return BACKUP_PREFIX + Date.now() + "-" + (++backupCounter);}
   function pruneBackups(){const keys=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf(BACKUP_PREFIX)===0)keys.push(k);}keys.sort();while(keys.length>3){localStorage.removeItem(keys.shift());}}
-  function backupRaw(raw){try{localStorage.setItem(backupKey(),raw);pruneBackups();}catch(e){}}
+  function backupRaw(raw){try{const k=backupKey();localStorage.setItem(k,raw);pruneBackups();return k;}catch(e){return null;}}
   function normalizeSettings(s){if(!s||typeof s!=="object")s={};if(!Array.isArray(s.hiddenCategories))s.hiddenCategories=[];if(typeof s.sidebarCollapsed!=="boolean")s.sidebarCollapsed=false;if(["month","week","day"].indexOf(s.view)===-1)s.view="month";return s;}
   function filterEvents(parsed){const events=Array.isArray(parsed.events)?parsed.events:[];const valid=[];let dropped=0;events.forEach(function(e){const copy=(e&&typeof e==="object")?Object.assign({},e):e;if(typeof copy.description!=="string")copy.description="";if(typeof copy.createdAt!=="number")copy.createdAt=Date.now();if(typeof copy.updatedAt!=="number")copy.updatedAt=Date.now();if(validateEvent(copy))valid.push(copy);else dropped++;});return {events:valid,dropped:dropped};}
 
@@ -65,8 +67,11 @@ function restoreState(snap) { state = snap; }
 
   function lastSaveReason() { return lastReason; }
 
-  function notify() {
-    subscribers.forEach(function (fn) { try { fn(state); } catch (e) {} });
+  // source: undefined = thay đổi cục bộ; "remote" = áp dụng từ đám mây (sync KHÔNG được đẩy lại);
+  // "storage" = tab khác của cùng trình duyệt đã ghi localStorage.
+  function notify(source) {
+    if (pristineSeed) { pristineSeed = false; setSyncMeta({ pristineSeed: false }); }
+    subscribers.forEach(function (fn) { try { fn(state, source); } catch (e) {} });
   }
 
   function init() {
@@ -74,14 +79,17 @@ function restoreState(snap) { state = snap; }
     if (loaded && loaded.__seed) {
       state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
       seedSampleEvents(); save();
+      pristineSeed = true; setSyncMeta({ pristineSeed: true });
     } else if (loaded && loaded.__empty) {
       state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
     } else if (loaded) {
       state = { schemaVersion: loaded.schemaVersion || SCHEMA_VERSION, events: loaded.events || [], settings: loaded.settings || { hiddenCategories: [], sidebarCollapsed: false } };
       if (loaded.__readonly) readOnly = true;
+      pristineSeed = readSyncMeta().pristineSeed;
     } else {
       state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
       seedSampleEvents(); save();
+      pristineSeed = true; setSyncMeta({ pristineSeed: true });
     }
   }
 
@@ -379,7 +387,7 @@ function restoreState(snap) { state = snap; }
       state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
       readOnly = false;
     }
-    notify();
+    notify("storage");
   }
   function getSettings() { return state.settings; }
 
@@ -476,6 +484,98 @@ function restoreState(snap) { state = snap; }
     return out;
   }
 
+  // ===== Đồng bộ đám mây (Firebase) — store chỉ cung cấp API thuần; không biết gì về Firebase =====
+  function readSyncMeta() {
+    const out = { uid: null, lastRemoteMs: 0, dirty: false, pristineSeed: false };
+    try {
+      const raw = localStorage.getItem(SYNC_META_KEY);
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (p && typeof p === "object") {
+          if (typeof p.uid === "string" && p.uid) out.uid = p.uid;
+          if (typeof p.lastRemoteMs === "number" && isFinite(p.lastRemoteMs)) out.lastRemoteMs = p.lastRemoteMs;
+          out.dirty = p.dirty === true;
+          out.pristineSeed = p.pristineSeed === true;
+        }
+      }
+    } catch (e) {}
+    return out;
+  }
+  function getSyncMeta() { return readSyncMeta(); }
+  function setSyncMeta(partial) {
+    const next = Object.assign(readSyncMeta(), partial || {});
+    const clean = { uid: next.uid ? String(next.uid) : null, lastRemoteMs: (typeof next.lastRemoteMs === "number" && isFinite(next.lastRemoteMs)) ? next.lastRemoteMs : 0, dirty: !!next.dirty, pristineSeed: !!next.pristineSeed };
+    try { localStorage.setItem(SYNC_META_KEY, JSON.stringify(clean)); return true; } catch (e) { return false; }
+  }
+  function isPristineSeed() { return pristineSeed; }
+
+  // Kiểm tra + chuẩn hóa danh sách sự kiện từ nguồn ngoài (cùng quy tắc importEvents: cắt title/description, bù trường thiếu, validateEvent, khử trùng id).
+  function sanitizeRecords(records) {
+    const byId = {};
+    const order = [];
+    let skipped = 0, duplicates = 0;
+    records.forEach(function (r) {
+      if (!r || typeof r !== "object") { skipped++; return; }
+      let copy;
+      try { copy = JSON.parse(JSON.stringify(r)); } catch (e) { skipped++; return; }
+      if (typeof copy.title === "string" && copy.title.length > 120) copy.title = copy.title.slice(0, 120);
+      if (typeof copy.description === "string" && copy.description.length > 2000) copy.description = copy.description.slice(0, 2000);
+      if (typeof copy.description !== "string") copy.description = "";
+      if (typeof copy.createdAt !== "number") copy.createdAt = Date.now();
+      if (typeof copy.updatedAt !== "number") copy.updatedAt = Date.now();
+      if (!validateEvent(copy)) { skipped++; return; }
+      if (byId[copy.id]) { duplicates++; if (copy.updatedAt >= byId[copy.id].updatedAt) byId[copy.id] = copy; }
+      else { byId[copy.id] = copy; order.push(copy.id); }
+    });
+    return { events: order.map(function (id) { return byId[id]; }), skipped: skipped, duplicates: duplicates };
+  }
+  function cleanHidden(arr) {
+    return arr.filter(function (id) { return typeof id === "string" && CATEGORIES.some(function (c) { return c.id === id; }); });
+  }
+
+  // Dữ liệu được phép đẩy lên đám mây: CHỈ events hợp lệ + cài đặt không phụ thuộc thiết bị (hiddenCategories).
+  // Không bao giờ gồm cài đặt AI (calendar.v1.ai), sidebarCollapsed, view.
+  function getSyncPayload() {
+    const events = [];
+    state.events.forEach(function (e) { if (validateEvent(e)) events.push(JSON.parse(JSON.stringify(e))); });
+    return { schemaVersion: SCHEMA_VERSION, events: events, settings: { hiddenCategories: (state.settings.hiddenCategories || []).slice() } };
+  }
+
+  // Áp dụng trạng thái từ đám mây: validate như importEvents, lưu localStorage, notify("remote") (sync bỏ qua → không echo).
+  function applyRemoteState(remote) {
+    if (readOnly) return { applied: false, reason: "readonly" };
+    if (!remote || typeof remote !== "object" || !Array.isArray(remote.events)) return { applied: false, reason: "invalid" };
+    if (remote.schemaVersion !== undefined) {
+      if (!Number.isInteger(remote.schemaVersion) || remote.schemaVersion < 1) return { applied: false, reason: "invalid" };
+      if (remote.schemaVersion > SCHEMA_VERSION) return { applied: false, reason: "too_new" };
+    }
+    const clean = sanitizeRecords(remote.events);
+    if (remote.events.length > 0 && clean.events.length === 0) return { applied: false, reason: "invalid", skipped: clean.skipped };
+    const snap = snapshotState();
+    state.events = clean.events;
+    if (remote.settings && Array.isArray(remote.settings.hiddenCategories)) state.settings.hiddenCategories = cleanHidden(remote.settings.hiddenCategories);
+    if (!save()) { restoreState(snap); return { applied: false, reason: lastReason || "save" }; }
+    notify("remote");
+    return { applied: true, count: clean.events.length, skipped: clean.skipped };
+  }
+
+  // Sao lưu trạng thái hiện tại vào cơ chế backup có sẵn (tối đa 3 bản) → trả về key để khôi phục.
+  function backupState() { return backupRaw(JSON.stringify(state)); }
+  function restoreBackup(key) {
+    if (readOnly) return false;
+    if (typeof key !== "string" || key.indexOf(BACKUP_PREFIX) !== 0) return false;
+    let p;
+    try { p = JSON.parse(localStorage.getItem(key)); } catch (e) { return false; }
+    if (!p || typeof p !== "object" || !Array.isArray(p.events)) return false;
+    const clean = sanitizeRecords(p.events);
+    const snap = snapshotState();
+    state.events = clean.events;
+    if (p.settings && Array.isArray(p.settings.hiddenCategories)) state.settings.hiddenCategories = cleanHidden(p.settings.hiddenCategories);
+    if (!save()) { restoreState(snap); return false; }
+    notify();
+    return true;
+  }
+
   init();
 
   Cal.store = {
@@ -503,6 +603,13 @@ function restoreState(snap) { state = snap; }
     validateEvent: validateEvent,
     migrate: migrate,
     reload: reload,
+    applyRemoteState: applyRemoteState,
+    getSyncPayload: getSyncPayload,
+    getSyncMeta: getSyncMeta,
+    setSyncMeta: setSyncMeta,
+    isPristineSeed: isPristineSeed,
+    backupState: backupState,
+    restoreBackup: restoreBackup,
     getState: function () { return state; },
     isReadOnly: function () { return readOnly; },
     saveError: function () { return saveError; },

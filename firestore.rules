@@ -1,0 +1,29 @@
+rules_version = '2';
+
+// Quy tắc bảo mật Firestore cho app lịch "haha".
+// Chỉ chủ sở hữu (đã đăng nhập) được đọc/ghi ĐÚNG tài liệu users/{uid}/calendar/state; mọi đường dẫn khác bị từ chối.
+// Cách publish: xem README → "Publish firestore.rules".
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // users/{uid}/calendar/state = { events: list, settings: map, schemaVersion: int, updatedAt: timestamp }
+    match /users/{userId}/calendar/state {
+      allow read, delete: if request.auth != null && request.auth.uid == userId;
+
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['events', 'settings', 'schemaVersion', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['events', 'schemaVersion', 'updatedAt'])
+        && request.resource.data.events is list
+        && request.resource.data.schemaVersion is int
+        && request.resource.data.schemaVersion >= 1
+        && (!('settings' in request.resource.data) || request.resource.data.settings is map)
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // Từ chối mọi thứ còn lại (kể cả các đường dẫn khác dưới users/{uid}).
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

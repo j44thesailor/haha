@@ -258,6 +258,7 @@ function fresh(seed) {
   const toastCode = fs.readFileSync(path.join(__dirname, "..", "js", "toast.js"), "utf8");
   const pickersCode = fs.readFileSync(path.join(__dirname, "..", "js", "pickers.js"), "utf8");
   const aiCode = fs.readFileSync(path.join(__dirname, "..", "js", "ai.js"), "utf8");
+  const syncCode = fs.readFileSync(path.join(__dirname, "..", "js", "sync-core.js"), "utf8");
   vm.runInContext(dateCode, sandbox);
   vm.runInContext(storeCode, sandbox);
   vm.runInContext(viewsCode, sandbox);
@@ -266,6 +267,7 @@ function fresh(seed) {
   vm.runInContext(toastCode, sandbox);
   vm.runInContext(pickersCode, sandbox);
   vm.runInContext(aiCode, sandbox);
+  vm.runInContext(syncCode, sandbox);
 
   return { sandbox: sandbox, data: data, localStorage: localStorage, Cal: sandbox.window.Cal, document: doc };
 }

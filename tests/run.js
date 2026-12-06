@@ -2596,6 +2596,528 @@ test("AI: 401 không làm lộ key trong message lỗi", function () {
   });
 });
 
+
+// ==================== SYNC TESTS (backend Firestore/Auth giả, không mạng) ====================
+const fs = require("fs");
+const nodePath = require("path");
+const vm = require("vm");
+
+function mkClock() {
+  let now = 0, seq = 0;
+  const q = [];
+  return {
+    setTimeout: function (fn, ms) { const id = ++seq; q.push({ id: id, at: now + ms, fn: fn }); return id; },
+    clearTimeout: function (id) { const i = q.findIndex(function (t) { return t.id === id; }); if (i !== -1) q.splice(i, 1); },
+    advance: function (ms) {
+      const target = now + ms;
+      for (;;) {
+        q.sort(function (a, b) { return a.at - b.at || a.id - b.id; });
+        const t = q[0];
+        if (!t || t.at > target) break;
+        q.shift(); now = t.at; t.fn();
+      }
+      now = target;
+    },
+    pending: function () { return q.length; }
+  };
+}
+const tick = function () { return new Promise(function (r) { setImmediate(r); }); };
+function mkBackend() {
+  const b = { writes: [], subs: 0, unsubs: 0, authCb: null, snapCb: null, errCb: null, failWrites: false, hold: false, releasers: [], signInCalls: 0 };
+  b.onAuthChanged = function (cb) { b.authCb = cb; return function () {}; };
+  b.subscribeDoc = function (uid, onSnap, onErr) { b.subs++; b.snapCb = onSnap; b.errCb = onErr; return function () { b.unsubs++; b.snapCb = null; }; };
+  b.writeDoc = function (uid, payload) {
+    b.writes.push({ uid: uid, payload: JSON.parse(JSON.stringify(payload)) });
+    if (b.failWrites) return Promise.reject(Object.assign(new Error("offline"), { code: "unavailable" }));
+    if (b.hold) return new Promise(function (res) { b.releasers.push(res); });
+    return Promise.resolve();
+  };
+  b.signIn = function () { b.signInCalls++; return Promise.resolve(); };
+  b.signOut = function () { if (b.authCb) b.authCb(null); return Promise.resolve(); };
+  return b;
+}
+const U1 = { uid: "u1", displayName: "An", email: "an@x.test", photoURL: "" };
+const U2 = { uid: "u2", displayName: "Binh", email: "binh@x.test", photoURL: "" };
+function sevt(id, title, updatedAt, extra) {
+  return Object.assign({ id: id, title: title, date: "2026-03-02", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: updatedAt, recurrence: null }, extra || {});
+}
+function rawState(events, extra) {
+  return JSON.stringify(Object.assign({ schemaVersion: 1, events: events, settings: { hiddenCategories: [], sidebarCollapsed: false } }, extra || {}));
+}
+function snapOf(events, ms, extra) {
+  return Object.assign({ exists: true, data: { events: events, settings: { hiddenCategories: [] }, schemaVersion: 1 }, updatedAtMs: ms, hasPendingWrites: false, fromCache: false }, extra || {});
+}
+function evData(title, date) { return { title: title, date: date || "2026-03-03", start: "09:00", end: "10:00", categoryId: "work", description: "" }; }
+function syncSetup(seed) {
+  const env = fresh(seed);
+  const clock = mkClock();
+  const toasts = [];
+  const toast = { show: function (msg, o) { toasts.push({ msg: msg, o: o || {} }); return { dismiss: function () {} }; } };
+  const ctl = env.Cal.sync.createController({ store: env.Cal.store, toast: toast, timers: clock });
+  const backend = mkBackend();
+  ctl.attachBackend(backend);
+  ctl.init();
+  return Object.assign(env, { ctl: ctl, backend: backend, clock: clock, toasts: toasts });
+}
+function idsOf(Cal) { return Cal.store.allEvents().map(function (e) { return e.id; }).sort().join(","); }
+function undoToast(t) { return t.filter(function (x) { return x.o.actionLabel === "Hoàn tác"; })[0]; }
+
+test("Sync: mergeEvents gộp theo id, updatedAt mới hơn thắng, bằng nhau giữ bản đám mây", function () {
+  const { Cal } = fresh(EMPTY);
+  const merged = Cal.sync.mergeEvents(
+    [sevt("a", "local-a", 200), sevt("b", "local-b", 100), sevt("c", "local-c", 50)],
+    [sevt("a", "remote-a", 100), sevt("b", "remote-b", 300), sevt("c", "remote-c", 50), sevt("d", "remote-d", 1)]
+  );
+  const byId = {};
+  merged.forEach(function (e) { byId[e.id] = e.title; });
+  assertEqual(merged.length, 4, "đủ 4 id");
+  assertEqual(byId.a, "local-a", "local mới hơn thắng");
+  assertEqual(byId.b, "remote-b", "remote mới hơn thắng");
+  assertEqual(byId.c, "remote-c", "bằng nhau → đám mây");
+  assertEqual(byId.d, "remote-d", "chỉ có ở đám mây");
+});
+
+test("Sync: Cal.sync mặc định có đủ API và không vỡ khi chưa có backend", function () {
+  const { Cal } = fresh(EMPTY);
+  ["init", "signIn", "signOut", "getStatus", "subscribe"].forEach(function (k) { assertEqual(typeof Cal.sync[k], "function", k); });
+  Cal.sync.init();
+  assertEqual(Cal.sync.getStatus(), "signed-out", "trạng thái");
+  return Cal.sync.signIn().then(function () { throw new Error("phải reject"); }, function (e) {
+    assertEqual(e.code, "unavailable", "mã lỗi");
+    Cal.sync.setUnavailable("not_configured");
+    assertEqual(Cal.sync.getInfo().configured, false, "chưa cấu hình");
+  });
+});
+
+test("Sync: firebase-config.js đặt đúng Cal.firebaseConfig và index.html trỏ tới file tồn tại", function () {
+  const sandbox = { window: {} };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(nodePath.join(__dirname, "..", "js", "firebase-config.js"), "utf8"), sandbox);
+  const c = sandbox.window.Cal.firebaseConfig;
+  assertEqual(c.projectId, "calendar-6f658", "projectId");
+  assertEqual(c.authDomain, "calendar-6f658.firebaseapp.com", "authDomain");
+  assertEqual(c.measurementId, undefined, "không có Analytics");
+  const html = fs.readFileSync(nodePath.join(__dirname, "..", "index.html"), "utf8");
+  const srcs = (html.match(/src="js\/[^"]+"/g) || []).map(function (s) { return s.slice(5, -1); });
+  assert(srcs.indexOf("js/sync.js") !== -1 && srcs.indexOf("js/sync-core.js") !== -1, "index.html có sync");
+  srcs.forEach(function (f) { assert(fs.existsSync(nodePath.join(__dirname, "..", f)), "thiếu " + f); });
+  assert(/<script type="module" src="js\/sync\.js">/.test(html), "sync.js là module");
+  assert(!/measurementId|firebase-analytics|firebase-storage/.test(fs.readFileSync(nodePath.join(__dirname, "..", "js", "sync.js"), "utf8")), "không Analytics/Storage");
+  const syncSrc = fs.readFileSync(nodePath.join(__dirname, "..", "js", "sync.js"), "utf8");
+  assert(/FIREBASE_VERSION = "\d+\.\d+\.\d+"/.test(syncSrc), "ghim đúng phiên bản (x.y.z)");
+  assert(syncSrc.indexOf("https://www.gstatic.com/firebasejs/") !== -1, "nạp từ CDN gstatic");
+  ["firebase-app.js", "firebase-auth.js", "firebase-firestore.js"].forEach(function (m) { assert(syncSrc.indexOf(m) !== -1, "import " + m); });
+});
+
+test("Sync: firestore.rules chỉ cho chủ sở hữu và kiểm tra events là list", function () {
+  const rules = fs.readFileSync(nodePath.join(__dirname, "..", "firestore.rules"), "utf8");
+  assert(rules.indexOf("request.auth.uid == userId") !== -1, "owner");
+  assert(rules.indexOf("events is list") !== -1, "events là list");
+  assert(/match \/\{document=\*\*\}\s*\{\s*allow read, write: if false;/.test(rules), "deny mặc định");
+});
+
+test("Sync: đăng nhập lần đầu, máy có dữ liệu + đám mây có dữ liệu → gộp theo id, đẩy lên, toast Hoàn tác khôi phục bản cũ", function () {
+  const env = syncSetup(rawState([sevt("l1", "local", 100), sevt("s1", "local-shared", 100)]));
+  const { Cal, backend, clock, toasts, ctl } = env;
+  backend.authCb(U1);
+  assertEqual(backend.subs, 1, "đã lắng nghe tài liệu");
+  backend.snapCb(snapOf([sevt("s1", "remote-shared", 200), sevt("r1", "remote", 150)], 5000));
+  assertEqual(idsOf(Cal), "l1,r1,s1", "gộp đủ");
+  const shared = Cal.store.allEvents().filter(function (e) { return e.id === "s1"; })[0];
+  assertEqual(shared.title, "remote-shared", "bản mới hơn thắng");
+  assertEqual(backend.writes.length, 1, "đẩy 1 lần sau khi gộp");
+  assertEqual(backend.writes[0].payload.events.length, 3, "payload là bản đã gộp");
+  const u = undoToast(toasts);
+  assert(u, "có toast Hoàn tác");
+  return tick().then(function () {
+    u.o.onAction();
+    assertEqual(idsOf(Cal), "l1,s1", "khôi phục đúng bản cục bộ trước đó");
+    assertEqual(Cal.store.allEvents().filter(function (e) { return e.id === "s1"; })[0].title, "local-shared", "nội dung cũ");
+    clock.advance(1000);
+    assertEqual(backend.writes.length, 2, "hoàn tác là thay đổi cục bộ → đẩy lại");
+    assertEqual(ctl.getInfo().user.uid, "u1", "vẫn đăng nhập");
+  });
+});
+
+test("Sync: đăng nhập lần đầu trên máy chỉ có dữ liệu mẫu tự sinh → dùng dữ liệu đám mây, không gộp, không ghi", function () {
+  const env = syncSetup(undefined);
+  const { Cal, backend, toasts } = env;
+  assert(Cal.store.isPristineSeed(), "dữ liệu mẫu còn nguyên");
+  assert(Cal.store.allEvents().length > 0, "có sự kiện mẫu");
+  backend.authCb(U1);
+  backend.snapCb(snapOf([sevt("r1", "remote", 10)], 1000));
+  assertEqual(idsOf(Cal), "r1", "chỉ còn dữ liệu đám mây");
+  assertEqual(backend.writes.length, 0, "không ghi");
+  assert(!undoToast(toasts), "không cần toast hoàn tác");
+});
+
+test("Sync: đăng nhập lần đầu, đám mây chưa có tài liệu hoặc rỗng → đẩy dữ liệu cục bộ lên", function () {
+  const a = syncSetup(rawState([sevt("l1", "local", 1)]));
+  a.backend.authCb(U1);
+  a.backend.snapCb({ exists: false, data: null, updatedAtMs: null, hasPendingWrites: false, fromCache: false });
+  assertEqual(a.backend.writes.length, 1, "đẩy khi chưa có tài liệu");
+  assertEqual(a.backend.writes[0].payload.events[0].id, "l1", "đúng dữ liệu");
+  const b = syncSetup(rawState([sevt("l1", "local", 1)]));
+  b.backend.authCb(U1);
+  b.backend.snapCb(snapOf([], 100));
+  assertEqual(b.backend.writes.length, 1, "đẩy khi đám mây rỗng");
+  assertEqual(idsOf(b.Cal), "l1", "không bị xóa");
+});
+
+test("Sync: applyRemoteState không gây echo (không đẩy lại) và thông báo subscriber với nguồn 'remote'", function () {
+  const env = syncSetup(rawState([sevt("l1", "local", 1)]));
+  const { Cal, backend, clock } = env;
+  backend.authCb(U1);
+  backend.snapCb(snapOf([sevt("l1", "local", 1)], 1000));   // đã khớp → synced
+  assertEqual(backend.writes.length, 0, "chưa ghi gì");
+  const sources = [];
+  Cal.store.subscribe(function (s, src) { sources.push(src); });
+  backend.snapCb(snapOf([sevt("l1", "local", 1), sevt("n1", "từ máy khác", 2)], 2000));
+  assertEqual(idsOf(Cal), "l1,n1", "áp dụng bản mới");
+  assertEqual(sources.join("|"), "remote", "notify đúng 1 lần với nguồn remote");
+  clock.advance(10000);
+  assertEqual(backend.writes.length, 0, "không đẩy lại (không echo)");
+  assertEqual(env.ctl.getStatus(), "synced", "trạng thái synced");
+  assertEqual(Cal.store.getSyncMeta().lastRemoteMs, 2000, "ghi nhớ mốc updatedAt");
+});
+
+test("Sync: snapshot hasPendingWrites / fromCache bị bỏ qua; bản cũ hơn mốc đã biết bị bỏ qua", function () {
+  const env = syncSetup(rawState([sevt("l1", "local", 1)]));
+  const { Cal, backend } = env;
+  backend.authCb(U1);
+  backend.snapCb(snapOf([sevt("l1", "local", 1)], 3000));
+  backend.snapCb(snapOf([sevt("x", "echo", 1)], 9000, { hasPendingWrites: true }));
+  backend.snapCb(snapOf([sevt("y", "cache", 1)], 9500, { fromCache: true }));
+  assertEqual(idsOf(Cal), "l1", "bỏ qua echo cục bộ và cache");
+  backend.snapCb(snapOf([sevt("old", "cũ", 1)], 1000));
+  assertEqual(idsOf(Cal), "l1", "bỏ qua bản cũ hơn");
+});
+
+test("Sync: debounce gộp nhiều thay đổi thành đúng 1 lần ghi", function () {
+  const env = syncSetup(rawState([sevt("l1", "local", 1)]));
+  const { Cal, backend, clock } = env;
+  backend.authCb(U1);
+  backend.snapCb(snapOf([sevt("l1", "local", 1)], 1000));
+  Cal.store.createEvent(evData("một"));
+  clock.advance(300);
+  Cal.store.createEvent(evData("hai"));
+  clock.advance(300);
+  Cal.store.createEvent(evData("ba"));
+  assertEqual(env.ctl.getStatus(), "syncing", "đang chờ đẩy");
+  clock.advance(999);
+  assertEqual(backend.writes.length, 0, "chưa tới hạn debounce");
+  clock.advance(1);
+  assertEqual(backend.writes.length, 1, "đúng 1 lần ghi");
+  assertEqual(backend.writes[0].payload.events.length, 4, "gồm cả 3 thay đổi");
+  return tick().then(function () {
+    assertEqual(env.ctl.getStatus(), "synced", "xong → synced");
+    assertEqual(Cal.store.getSyncMeta().dirty, false, "meta không còn dirty");
+  });
+});
+
+test("Sync: đổi view/sidebar (không phải dữ liệu đồng bộ) không kích hoạt ghi", function () {
+  const env = syncSetup(rawState([sevt("l1", "local", 1)]));
+  const { Cal, backend, clock } = env;
+  backend.authCb(U1);
+  backend.snapCb(snapOf([sevt("l1", "local", 1)], 1000));
+  Cal.store.setSettings({ view: "week", sidebarCollapsed: true });
+  clock.advance(5000);
+  assertEqual(backend.writes.length, 0, "không ghi");
+  Cal.store.setHiddenCategories(["study"]);
+  clock.advance(1000);
+  assertEqual(backend.writes.length, 1, "hiddenCategories là cài đặt đồng bộ");
+  assertEqual(backend.writes[0].payload.settings.hiddenCategories.join(","), "study", "giá trị");
+});
+
+test("Sync: chế độ chỉ đọc (schemaVersion mới hơn) không bao giờ đồng bộ", function () {
+  const env = syncSetup(rawState([sevt("l1", "local", 1)], { schemaVersion: 2 }));
+  const { Cal, backend, clock } = env;
+  assert(Cal.store.isReadOnly(), "đang chỉ đọc");
+  backend.authCb(U1);
+  assertEqual(backend.subs, 0, "không lắng nghe");
+  assertEqual(Cal.store.createEvent(evData("x")), null, "không tạo được");
+  clock.advance(5000);
+  assertEqual(backend.writes.length, 0, "không ghi");
+  const r = Cal.store.applyRemoteState({ events: [sevt("z", "z", 1)], schemaVersion: 1 });
+  assertEqual(r.applied, false, "applyRemoteState bị từ chối");
+  assertEqual(r.reason, "readonly", "lý do");
+  assertEqual(env.ctl.getStatus(), "error", "báo lỗi/chỉ đọc");
+  assertEqual(idsOf(Cal), "l1", "dữ liệu giữ nguyên");
+});
+
+test("Sync: dữ liệu đám mây không hợp lệ bị bỏ qua kèm cảnh báo; bản hợp lệ sau đó khôi phục", function () {
+  const env = syncSetup(rawState([sevt("l1", "local", 1)]));
+  const { Cal, backend, toasts, clock } = env;
+  backend.authCb(U1);
+  backend.snapCb({ exists: true, data: { events: "không phải danh sách", schemaVersion: 1 }, updatedAtMs: 100, hasPendingWrites: false, fromCache: false });
+  assertEqual(idsOf(Cal), "l1", "giữ nguyên dữ liệu cục bộ");
+  assertEqual(backend.writes.length, 0, "không ghi đè khi vừa nhận dữ liệu hỏng");
+  assert(toasts.some(function (t) { return t.o.type === "error" && t.msg.indexOf("không hợp lệ") !== -1; }), "có cảnh báo");
+  assertEqual(env.ctl.getStatus(), "error", "trạng thái lỗi");
+  backend.snapCb(snapOf([sevt("l1", "local", 1), sevt("n1", "mới", 2)], 200));
+  assertEqual(idsOf(Cal), "l1,n1", "nhận bản hợp lệ");
+  clock.advance(3000);
+  assertEqual(backend.writes.length, 0, "không echo");
+  assert(env.ctl.getStatus() !== "error", "hết lỗi");
+});
+
+test("Sync: toàn bộ bản ghi đám mây hỏng → bỏ qua; có bản ghi hỏng lẫn bản tốt → chỉ nhận bản tốt", function () {
+  const env = syncSetup(rawState([sevt("l1", "local", 1)]));
+  const { Cal, backend } = env;
+  backend.authCb(U1);
+  backend.snapCb(snapOf([sevt("l1", "local", 1)], 100));
+  backend.snapCb(snapOf([{ id: "bad", title: "" }, null, 5], 200));
+  assertEqual(idsOf(Cal), "l1", "bỏ qua toàn bộ");
+  assertEqual(env.ctl.getStatus(), "error", "báo lỗi");
+  backend.snapCb(snapOf([sevt("g1", "tốt", 1), { id: "bad", title: "" }], 300));
+  assertEqual(idsOf(Cal), "g1", "chỉ nhận bản ghi hợp lệ");
+});
+
+test("Sync: dữ liệu đám mây từ schemaVersion mới hơn → tạm dừng, tuyệt đối không ghi đè", function () {
+  const env = syncSetup(rawState([sevt("l1", "local", 1)]));
+  const { Cal, backend, clock } = env;
+  backend.authCb(U1);
+  backend.snapCb(snapOf([sevt("f1", "tương lai", 1)], 100, { data: { events: [sevt("f1", "tương lai", 1)], settings: {}, schemaVersion: 99 } }));
+  assertEqual(idsOf(Cal), "l1", "không áp dụng");
+  Cal.store.createEvent(evData("sửa khi bị chặn"));
+  clock.advance(5000);
+  assertEqual(backend.writes.length, 0, "không ghi");
+  assertEqual(env.ctl.getStatus(), "error", "trạng thái lỗi");
+});
+
+test("Sync: cài đặt AI (API key) không bao giờ có trong dữ liệu đẩy lên", function () {
+  const env = syncSetup(rawState([sevt("l1", "local", 1)]));
+  const { Cal, backend, clock, localStorage } = env;
+  Cal.store.setAISettings({ provider: "custom", baseUrl: "https://llm.test/v1", model: "m-secret", apiKey: "SECRET-KEY-123" });
+  backend.authCb(U1);
+  backend.snapCb({ exists: false, data: null, updatedAtMs: null, hasPendingWrites: false, fromCache: false });
+  return tick().then(function () {
+  Cal.store.createEvent(evData("sau khi đặt key"));
+  clock.advance(1000);
+  assert(backend.writes.length >= 2, "đã có ghi");
+  const all = JSON.stringify(backend.writes);
+  ["SECRET-KEY-123", "apiKey", "llm.test", "m-secret", "sidebarCollapsed", "calendar.v1.ai"].forEach(function (needle) {
+    assert(all.indexOf(needle) === -1, "payload không được chứa " + needle);
+  });
+  const p = Cal.store.getSyncPayload();
+  assertEqual(Object.keys(p).sort().join(","), "events,schemaVersion,settings", "chỉ các trường đồng bộ");
+  assertEqual(Object.keys(p.settings).join(","), "hiddenCategories", "settings chỉ có hiddenCategories");
+  assert((localStorage.getItem("calendar.v1.sync") || "").indexOf("SECRET") === -1, "meta không chứa key");
+  assertEqual(Cal.store.getAISettings().apiKey, "SECRET-KEY-123", "key vẫn nằm nguyên ở máy");
+  });
+});
+
+test("Sync: offline → thay đổi được xếp hàng rồi đẩy khi có mạng (backend lỗi mạng, thử lại ngay khi online)", function () {
+  const env = syncSetup(rawState([sevt("l1", "local", 1)]));
+  const { Cal, backend, clock, ctl } = env;
+  backend.authCb(U1);
+  backend.snapCb(snapOf([sevt("l1", "local", 1)], 1000));
+  ctl.setOnline(false);
+  assertEqual(ctl.getStatus(), "offline", "offline");
+  backend.failWrites = true;
+  Cal.store.createEvent(evData("làm khi offline"));
+  clock.advance(1000);
+  assertEqual(backend.writes.length, 1, "thử ghi 1 lần");
+  return tick().then(function () {
+    assertEqual(ctl.getStatus(), "offline", "vẫn offline");
+    assertEqual(Cal.store.getSyncMeta().dirty, true, "dirty được lưu bền");
+    backend.failWrites = false;
+    ctl.setOnline(true);
+    assertEqual(backend.writes.length, 2, "online → đẩy ngay");
+    assertEqual(backend.writes[1].payload.events.length, 2, "gồm thay đổi đã làm offline");
+    return tick();
+  }).then(function () {
+    assertEqual(ctl.getStatus(), "synced", "đã đồng bộ");
+    assertEqual(Cal.store.getSyncMeta().dirty, false, "hết dirty");
+  });
+});
+
+test("Sync: ghi đang treo (Firestore xếp hàng khi offline) → không ghi chồng, đẩy bản mới nhất sau khi được xác nhận", function () {
+  const env = syncSetup(rawState([sevt("l1", "local", 1)]));
+  const { Cal, backend, clock } = env;
+  backend.authCb(U1);
+  backend.snapCb(snapOf([sevt("l1", "local", 1)], 1000));
+  backend.hold = true;
+  Cal.store.createEvent(evData("a"));
+  clock.advance(1000);
+  assertEqual(backend.writes.length, 1, "ghi đầu tiên (treo)");
+  Cal.store.createEvent(evData("b"));
+  clock.advance(1000);
+  assertEqual(backend.writes.length, 1, "không ghi chồng khi còn treo");
+  backend.hold = false;
+  backend.releasers.shift()();
+  return tick().then(function () {
+    clock.advance(1000);
+    assertEqual(backend.writes.length, 2, "đẩy bản mới nhất");
+    assertEqual(backend.writes[1].payload.events.length, 3, "gồm cả a và b");
+  });
+});
+
+test("Sync: snapshot sau khi tự đẩy (cùng nội dung) không gây ghi lại; thay đổi từ xa khi đang chờ đẩy không ghi đè bản cục bộ (LWW)", function () {
+  const env = syncSetup(rawState([sevt("l1", "local", 1)]));
+  const { Cal, backend, clock } = env;
+  backend.authCb(U1);
+  backend.snapCb(snapOf([sevt("l1", "local", 1)], 1000));
+  Cal.store.createEvent(evData("mine"));
+  clock.advance(1000);
+  const pushed = backend.writes[0].payload;
+  return tick().then(function () {
+    backend.snapCb(snapOf(pushed.events, 5000));
+    assertEqual(backend.writes.length, 1, "không ghi lại");
+    assertEqual(Cal.store.getSyncMeta().lastRemoteMs, 5000, "cập nhật mốc");
+    Cal.store.createEvent(evData("mine-2"));   // đang chờ debounce
+    backend.snapCb(snapOf([sevt("remote-only", "máy khác", 1)], 6000));
+    assert(idsOf(Cal).indexOf("remote-only") === -1, "bản từ xa bị bỏ qua khi có thay đổi chưa đẩy");
+    clock.advance(1000);
+    assertEqual(backend.writes.length, 2, "bản cục bộ được đẩy (LWW)");
+  });
+});
+
+test("Sync: cùng tài khoản, có thay đổi chưa đẩy: đám mây không đổi → đẩy; cả hai cùng đổi → gộp + Hoàn tác", function () {
+  const a = syncSetup(rawState([sevt("a1", "local", 5)]));
+  a.Cal.store.setSyncMeta({ uid: "u1", lastRemoteMs: 1000, dirty: true });
+  a.backend.authCb(U1);
+  a.backend.snapCb(snapOf([], 1000));
+  assertEqual(a.backend.writes.length, 1, "đẩy bản cục bộ");
+  assertEqual(idsOf(a.Cal), "a1", "giữ nguyên");
+  assert(!undoToast(a.toasts), "không cần gộp");
+  const b = syncSetup(rawState([sevt("a1", "local", 5)]));
+  b.Cal.store.setSyncMeta({ uid: "u1", lastRemoteMs: 1000, dirty: true });
+  b.backend.authCb(U1);
+  b.backend.snapCb(snapOf([sevt("b1", "remote", 5)], 2000));
+  assertEqual(idsOf(b.Cal), "a1,b1", "gộp cả hai");
+  assert(undoToast(b.toasts), "có toast Hoàn tác");
+  assertEqual(b.backend.writes.length, 1, "đẩy bản gộp");
+});
+
+test("Sync: cùng tài khoản, không có thay đổi cục bộ → nhận bản đám mây mới hơn khi mở app", function () {
+  const env = syncSetup(rawState([sevt("a1", "local", 5)]));
+  env.Cal.store.setSyncMeta({ uid: "u1", lastRemoteMs: 1000, dirty: false });
+  env.backend.authCb(U1);
+  env.backend.snapCb(snapOf([sevt("a1", "local", 5), sevt("z1", "từ điện thoại", 9)], 3000));
+  assertEqual(idsOf(env.Cal), "a1,z1", "đã nhận");
+  assertEqual(env.backend.writes.length, 0, "không ghi");
+});
+
+test("Sync: đổi sang tài khoản khác trên cùng máy → không gộp dữ liệu hai tài khoản, có sao lưu", function () {
+  const env = syncSetup(rawState([sevt("a1", "của An", 5)]));
+  const { Cal, backend, toasts, ctl, data } = env;
+  backend.authCb(U1);
+  backend.snapCb({ exists: false, data: null, updatedAtMs: null, hasPendingWrites: false, fromCache: false });
+  assertEqual(backend.writes.length, 1, "An đẩy dữ liệu của mình");
+  return tick().then(function () { return ctl.signOut(); }).then(function () {
+    assertEqual(ctl.getStatus(), "signed-out", "đã đăng xuất");
+    assertEqual(idsOf(Cal), "a1", "dữ liệu vẫn ở máy sau khi đăng xuất");
+    backend.authCb(U2);
+    backend.snapCb(snapOf([sevt("x1", "của Bình", 1)], 10));
+    assertEqual(idsOf(Cal), "x1", "chỉ còn dữ liệu của tài khoản mới");
+    assertEqual(backend.writes.length, 1, "không đẩy dữ liệu của An sang tài khoản Bình");
+    assert(Object.keys(data).some(function (k) { return k.indexOf("calendar.v1.backup.") === 0; }), "có bản sao lưu");
+    assert(toasts.some(function (t) { return t.msg.indexOf("tài khoản khác") !== -1; }), "có thông báo");
+  });
+});
+
+test("Sync: cảnh báo ~800KB và từ chối ghi khi vượt ngưỡng an toàn", function () {
+  const big = "x".repeat(2000);
+  const mk = function (n) { const out = []; for (let i = 0; i < n; i++) out.push(sevt("e" + i, "t" + i, 1, { description: big })); return out; };
+  const warn = syncSetup(rawState(mk(420)));
+  warn.backend.authCb(U1);
+  warn.backend.snapCb({ exists: false, data: null, updatedAtMs: null, hasPendingWrites: false, fromCache: false });
+  assertEqual(warn.backend.writes.length, 1, "vẫn ghi dưới ngưỡng cứng");
+  assert(warn.toasts.some(function (t) { return t.msg.indexOf("gần giới hạn") !== -1; }), "có cảnh báo gần giới hạn");
+  const huge = syncSetup(rawState(mk(500)));
+  huge.backend.authCb(U1);
+  huge.backend.snapCb({ exists: false, data: null, updatedAtMs: null, hasPendingWrites: false, fromCache: false });
+  assertEqual(huge.backend.writes.length, 0, "không ghi khi quá lớn");
+  assertEqual(huge.ctl.getStatus(), "error", "báo lỗi");
+  assert(huge.toasts.some(function (t) { return t.msg.indexOf("quá lớn") !== -1; }), "có thông báo");
+});
+
+test("Sync: lỗi permission-denied khi ghi → báo lỗi, không thử lại vô hạn", function () {
+  const env = syncSetup(rawState([sevt("l1", "local", 1)]));
+  const { Cal, backend, clock, ctl } = env;
+  backend.authCb(U1);
+  backend.snapCb(snapOf([sevt("l1", "local", 1)], 1000));
+  backend.writeDoc = function (uid, payload) { backend.writes.push({ uid: uid, payload: payload }); return Promise.reject(Object.assign(new Error("denied"), { code: "permission-denied" })); };
+  Cal.store.createEvent(evData("x"));
+  clock.advance(1000);
+  return tick().then(function () {
+    assertEqual(ctl.getStatus(), "error", "lỗi");
+    assert(ctl.getInfo().message.indexOf("firestore.rules") !== -1, "chỉ dẫn publish rules");
+    clock.advance(120000);
+    assertEqual(backend.writes.length, 1, "không thử lại");
+  });
+});
+
+test("Store: applyRemoteState kiểm tra như importEvents (cắt độ dài, bỏ bản ghi hỏng, khử trùng id, lưu localStorage)", function () {
+  const { Cal, data } = fresh(EMPTY);
+  const r = Cal.store.applyRemoteState({
+    schemaVersion: 1,
+    events: [sevt("a", "t".repeat(200), 1), sevt("a", "bản mới", 9), { id: "bad" }, sevt("c", "ok", 1, { description: "d".repeat(3000) })],
+    settings: { hiddenCategories: ["work", "lạ", 5], sidebarCollapsed: true, apiKey: "nope" }
+  });
+  assertEqual(r.applied, true, "áp dụng");
+  assertEqual(r.skipped, 1, "bỏ 1 bản hỏng");
+  assertEqual(Cal.store.allEvents().length, 2, "khử trùng id");
+  assertEqual(Cal.store.allEvents().filter(function (e) { return e.id === "a"; })[0].title, "bản mới", "bản mới hơn thắng");
+  assertEqual(Cal.store.allEvents().filter(function (e) { return e.id === "c"; })[0].description.length, 2000, "cắt description");
+  assertEqual(Cal.store.getSettings().hiddenCategories.join(","), "work", "chỉ nhận category hợp lệ");
+  assertEqual(Cal.store.getSettings().sidebarCollapsed, false, "không nhận cài đặt riêng thiết bị");
+  assertEqual(JSON.parse(data["calendar.v1"]).events.length, 2, "đã lưu localStorage");
+  assertEqual(Cal.store.applyRemoteState({ events: "x" }).reason, "invalid", "không phải list");
+  assertEqual(Cal.store.applyRemoteState({ events: [], schemaVersion: 2 }).reason, "too_new", "schema mới hơn");
+  assertEqual(Cal.store.applyRemoteState({ events: [{ id: "bad" }] }).applied, false, "toàn bản ghi hỏng bị từ chối");
+  assertEqual(Cal.store.allEvents().length, 2, "dữ liệu không đổi sau các lần từ chối");
+});
+
+test("Store: applyRemoteState lỗi lưu (quota) → khôi phục trạng thái, không notify", function () {
+  const { Cal, localStorage } = fresh(EMPTY);
+  Cal.store.createEvent(evData("giữ"));
+  let notified = 0;
+  Cal.store.subscribe(function () { notified++; });
+  localStorage.quotaExceeded = true;
+  const r = Cal.store.applyRemoteState({ events: [sevt("z", "z", 1)] });
+  assertEqual(r.applied, false, "thất bại");
+  assertEqual(r.reason, "quota", "lý do quota");
+  assertEqual(notified, 0, "không notify");
+  assertEqual(Cal.store.allEvents().length, 1, "giữ dữ liệu cũ");
+});
+
+test("Store: backupState/restoreBackup dùng cơ chế backup có sẵn; sync meta nằm ở key riêng, không chứa dữ liệu lịch", function () {
+  const { Cal, data } = fresh(rawState([sevt("a1", "một", 1)]));
+  const key = Cal.store.backupState();
+  assert(key && key.indexOf("calendar.v1.backup.") === 0, "key backup");
+  Cal.store.deleteEvent("a1");
+  assertEqual(Cal.store.allEvents().length, 0, "đã xóa");
+  assertEqual(Cal.store.restoreBackup(key), true, "khôi phục");
+  assertEqual(idsOf(Cal), "a1", "đúng dữ liệu");
+  assertEqual(Cal.store.restoreBackup("calendar.v1"), false, "từ chối key không phải backup");
+  Cal.store.setSyncMeta({ uid: "u1", lastRemoteMs: 7, dirty: true });
+  const meta = Cal.store.getSyncMeta();
+  assertEqual(meta.uid + "|" + meta.lastRemoteMs + "|" + meta.dirty, "u1|7|true", "meta");
+  assert(!("events" in JSON.parse(data["calendar.v1.sync"])), "meta không chứa events");
+});
+
+test("Store: dữ liệu mẫu tự sinh được đánh dấu pristine và hết pristine sau chỉnh sửa đầu tiên", function () {
+  const { Cal } = fresh(undefined);
+  assertEqual(Cal.store.isPristineSeed(), true, "pristine");
+  Cal.store.createEvent(evData("của tôi"));
+  assertEqual(Cal.store.isPristineSeed(), false, "không còn pristine");
+  assertEqual(Cal.store.getSyncMeta().pristineSeed, false, "meta cập nhật");
+});
+
+test("AI: sự kiện do AI tạo qua createEvent cũng được đồng bộ như sự kiện thường", function () {
+  const env = syncSetup(rawState([sevt("l1", "local", 1)]));
+  const { Cal, backend, clock } = env;
+  backend.authCb(U1);
+  backend.snapCb(snapOf([sevt("l1", "local", 1)], 1000));
+  const made = Cal.store.createEvent({ title: "Họp do AI xếp", date: "2026-03-05", start: "16:00", end: "17:00", categoryId: "work", description: "", recurrence: null });
+  assert(made, "tạo được");
+  clock.advance(1000);
+  assertEqual(backend.writes.length, 1, "được đẩy");
+  assert(backend.writes[0].payload.events.some(function (e) { return e.title === "Họp do AI xếp"; }), "có trong payload");
+});
+
 Promise.all(pendingAsync).then(function () {
 let pass = 0, fail = 0, knownFail = 0, knownPass = 0;
 for (const r of results) {

@@ -324,6 +324,8 @@
       });
     }
 
+    if (Cal.syncUI) Cal.syncUI.init(); // đồng bộ đám mây (tùy chọn): lỗi/thiếu module không ảnh hưởng app
+
     const bannerMsg = Cal.store.getBanner();
     if (bannerMsg !== null) {
       Cal.toast.show(bannerMsg, { type: "error", timeout: 0 });

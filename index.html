@@ -19,7 +19,16 @@
       <button data-view="week">Tuần</button>
       <button data-view="day">Ngày</button>
     </div>
-    <div class="header-actions"><button id="btn-new-event" class="btn btn-primary" aria-label="Tạo sự kiện">+</button></div>
+    <div class="header-actions">
+      <div id="account-wrap" class="account-wrap">
+        <button id="btn-account" class="btn account-btn" type="button" aria-haspopup="false" aria-expanded="false" aria-controls="account-menu" aria-label="Đăng nhập bằng Google để đồng bộ lịch giữa các thiết bị">Đăng nhập Google</button>
+        <div id="account-menu" class="account-menu" role="menu" aria-label="Tài khoản" hidden>
+          <div id="account-name" class="account-name"></div>
+          <button id="btn-signout" class="btn btn-full" type="button" role="menuitem">Đăng xuất</button>
+        </div>
+      </div>
+      <button id="btn-new-event" class="btn btn-primary" aria-label="Tạo sự kiện">+</button>
+    </div>
   </header>
   <div id="app-body">
     <aside id="sidebar">
@@ -44,7 +53,7 @@
           <button id="ai-settings" class="icon-btn" type="button" aria-label="Cài đặt AI" title="Cài đặt AI">⚙</button>
         </form>
       </section>
-      <footer id="status-bar"><span id="status-left"></span><span id="status-right"></span></footer>
+      <footer id="status-bar"><span id="status-left"></span><span id="status-sync" class="status-sync" role="status" hidden></span><span id="status-right"></span></footer>
       <div id="aria-live-announcer" aria-live="polite" class="sr-only"></div>
     </main>
   </div>
@@ -59,6 +68,10 @@
   <script defer src="js/toast.js"></script>
   <script defer src="js/ai.js"></script>
   <script defer src="js/ai-ui.js"></script>
+  <script defer src="js/firebase-config.js"></script>
+  <script defer src="js/sync-core.js"></script>
+  <script defer src="js/sync-ui.js"></script>
   <script defer src="js/app.js"></script>
+  <script type="module" src="js/sync.js"></script>
 </body>
 </html>
