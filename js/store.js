@@ -264,6 +264,30 @@ function restoreState(snap) { state = snap; }
     return true;
   }
 
+  function unexcludeOccurrence(masterId, isoDate) {
+    if (readOnly) { saveError = true; return false; }
+    const ev = state.events.find(function (e) { return e.id === masterId; });
+    if (!ev || !ev.recurrence || !Array.isArray(ev.recurrence.exdates)) return false;
+    const idx = ev.recurrence.exdates.indexOf(isoDate);
+    if (idx === -1) return false;
+    const snap = snapshotState();
+    ev.recurrence.exdates.splice(idx, 1);
+    if (!save()) { restoreState(snap); return false; }
+    notify();
+    return true;
+  }
+
+  function restoreEvent(ev) {
+    if (readOnly) { saveError = true; return false; }
+    if (!validateEvent(ev)) return false;
+    if (state.events.some(function (e) { return e.id === ev.id; })) return false;
+    const snap = snapshotState();
+    state.events.push(ev);
+    if (!save()) { restoreState(snap); return false; }
+    notify();
+    return true;
+  }
+
   function createEvent(data) {
     if (readOnly) { saveError = true; return null; }
     const ev = {
@@ -441,6 +465,8 @@ function restoreState(snap) { state = snap; }
     updateEvent: updateEvent,
     deleteEvent: deleteEvent,
     excludeOccurrence: excludeOccurrence,
+    unexcludeOccurrence: unexcludeOccurrence,
+    restoreEvent: restoreEvent,
     setHiddenCategories: setHiddenCategories,
     setSidebarCollapsed: setSidebarCollapsed,
     setSettings: setSettings,

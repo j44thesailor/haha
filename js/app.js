@@ -97,13 +97,22 @@
     const sr = document.getElementById("status-right");
     if (sl) sl.textContent = "đang xem: " + titleForView();
     if (sr) {
-      if (Cal.store.saveError()) {
+      if (Cal.store.isReadOnly()) {
+        sr.textContent = "\u2620 ch\u1ec9 \u0111\u1ed9c (d\u1eef li\u1ec7u t\u1eeb phi\u00ean b\u1ea3n m\u1edbi h\u01a1n)";
+        sr.style.color = "";
+      } else if (Cal.store.saveError()) {
         sr.textContent = "⚠ chưa lưu được (bộ nhớ đầy hoặc chế độ riêng tư)";
         sr.style.color = "#ff6b6b";
       } else {
-        sr.textContent = "đã lưu: " + Cal.store.allEvents().length + " sự kiện";
+        sr.textContent = "\u0111\u00e3 l\u01b6u: " + Cal.store.allEvents().length + " s\u1eef ki\u1ec7n";
         sr.style.color = "";
       }
+    }
+
+    const btnNew = document.getElementById("btn-new-event");
+    if (btnNew) {
+      btnNew.disabled = Cal.store.isReadOnly();
+      btnNew.setAttribute("aria-disabled", String(Cal.store.isReadOnly()));
     }
 
     // Update header aria attributes
@@ -227,6 +236,7 @@
       }
       const cell = e.target.closest(".month-cell");
       if (cell && state.view === "month") {
+        if (Cal.store.isReadOnly()) return;
         const iso = cell.dataset.iso;
         Cal.modal.openNew({ date: iso, start: "09:00", end: "10:00" });
         return;
@@ -246,6 +256,7 @@
       if (state.view === "month") {
         const cell = e.target.closest(".month-cell");
         if (cell && e.target === cell) {
+          if (Cal.store.isReadOnly()) return;
           e.preventDefault();
           const iso = cell.dataset.iso;
           Cal.modal.openNew({ date: iso, start: "09:00", end: "10:00" });

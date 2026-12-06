@@ -207,48 +207,87 @@
     const actions = document.createElement("div");
     actions.className = "modal-actions";
 
+    function deleteNonRecurring() {
+      const snapEv = Object.assign({}, ev);
+      const id = currentEventId;
+      const ok = Cal.store.deleteEvent(id);
+      close();
+      if (ok) {
+        Cal.toast.show("Đã xóa sự kiện", {
+          type: "info",
+          timeout: 8000,
+          actionLabel: "Ho\u1ea3t t\u00e1c",
+          onAction: function () { Cal.store.restoreEvent(snapEv); }
+        });
+      }
+    }
+
     function buildDefaultActions() {
       actions.innerHTML = "";
-      const editBtn = document.createElement("button");
-      editBtn.textContent = "Sửa";
-      editBtn.className = "btn";
-      editBtn.addEventListener("click", function () { mode = "edit"; renderForm(); });
-      const delBtn = document.createElement("button");
-      delBtn.textContent = "Xóa";
-      delBtn.className = "btn btn-danger";
-      delBtn.addEventListener("click", function () {
-        if (ev.recurrence) buildDeleteOptions();
-        else if (confirm("Xóa sự kiện này?")) { Cal.store.deleteEvent(currentEventId); close(); }
-      });
+      const readOnly = typeof Cal.store.isReadOnly === "function" && Cal.store.isReadOnly();
+      if (!readOnly) {
+        const editBtn = document.createElement("button");
+        editBtn.textContent = "S\u1eeda";
+        editBtn.className = "btn";
+        editBtn.addEventListener("click", function () { mode = "edit"; renderForm(); });
+        const delBtn = document.createElement("button");
+        delBtn.textContent = "X\u00f3a";
+        delBtn.className = "btn btn-danger";
+        delBtn.addEventListener("click", function () {
+          if (ev.recurrence) buildDeleteOptions();
+          else deleteNonRecurring();
+        });
+        actions.appendChild(editBtn);
+        actions.appendChild(delBtn);
+      }
       const closeBtn = document.createElement("button");
-      closeBtn.textContent = "Đóng";
+      closeBtn.textContent = "\u0110\u00f3ng";
       closeBtn.className = "btn";
       closeBtn.addEventListener("click", close);
-      actions.appendChild(editBtn);
-      actions.appendChild(delBtn);
       actions.appendChild(closeBtn);
       setupFocusTrap(box);
-      editBtn.focus();
+      const firstBtn = actions.querySelector("button");
+      if (firstBtn) firstBtn.focus();
     }
 
     function buildDeleteOptions() {
       actions.innerHTML = "";
+      const iso = currentOccDate || ev.date;
+      const id = currentEventId;
+
       const onlyBtn = document.createElement("button");
-      onlyBtn.textContent = "Xóa chỉ ngày này";
+      onlyBtn.textContent = "X\u00f3a ch\u1ec9 ng\u00e0y n\u00e0y";
       onlyBtn.className = "btn btn-danger";
       onlyBtn.addEventListener("click", function () {
-        Cal.store.excludeOccurrence(currentEventId, currentOccDate || ev.date);
+        const ok = Cal.store.excludeOccurrence(id, iso);
         close();
+        if (ok) {
+          Cal.toast.show("\u0110\u00e3 x\u00f3a s\u1eef ki\u1ec7n ng\u00e0y " + formatDateShort(iso), {
+            type: "info",
+            timeout: 8000,
+            actionLabel: "Ho\u1ea3t t\u00e1c",
+            onAction: function () { Cal.store.unexcludeOccurrence(id, iso); }
+          });
+        }
       });
       const allBtn = document.createElement("button");
-      allBtn.textContent = "Xóa toàn bộ chuỗi";
+      allBtn.textContent = "X\u00f3a to\u00e0n b\u1ed9 chu\u00e9n";
       allBtn.className = "btn btn-danger";
       allBtn.addEventListener("click", function () {
-        Cal.store.deleteEvent(currentEventId);
+        const snapEv = Object.assign({}, ev);
+        const ok = Cal.store.deleteEvent(id);
         close();
+        if (ok) {
+          Cal.toast.show("\u0110\u00e3 x\u00f3a s\u1eef ki\u1ec7n", {
+            type: "info",
+            timeout: 8000,
+            actionLabel: "Ho\u1ea3t t\u00e1c",
+            onAction: function () { Cal.store.restoreEvent(snapEv); }
+          });
+        }
       });
       const cancelBtn = document.createElement("button");
-      cancelBtn.textContent = "Hủy";
+      cancelBtn.textContent = "H\u1ef7";
       cancelBtn.className = "btn";
       cancelBtn.addEventListener("click", function () { buildDefaultActions(); });
       actions.appendChild(onlyBtn);

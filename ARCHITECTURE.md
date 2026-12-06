@@ -16,11 +16,20 @@ Dependency direction: date ← store ← views/modal/pickers ← interactions �
 action (user) → Cal.store mutation → save() → notify() → subscribers (app renderAll) → views render into DOM.
 
 ## Xử lý lỗi lưu (quota / chỉ đọc)
-- Mọi hàm mutate (`createEvent`, `updateEvent`, `deleteEvent`, `excludeOccurrence`, `importEvents`, `setSettings`, `setHiddenCategories`, `setSidebarCollapsed`) chụp snapshot trạng thái (`state.events` và `state.settings`) qua `JSON.parse(JSON.stringify(state))` trước khi sửa. Nếu `save()` trả `false` → khôi phục snapshot, KHÔNG `notify()`, trả giá trị thất bại (`null` / `false` / `{saved: false, ...}`).
+- Mọi hàm mutate (`createEvent`, `updateEvent`, `deleteEvent`, `excludeOccurrence`, `unexcludeOccurrence`, `restoreEvent`, `importEvents`, `setSettings`, `setHiddenCategories`, `setSidebarCollapsed`) chụp snapshot trạng thái (`state.events` và `state.settings`) qua `JSON.parse(JSON.stringify(state))` trước khi sửa. Nếu `save()` trả `false` → khôi phục snapshot, KHÔNG `notify()`, trả giá trị thất bại (`null` / `false`).
+- `restoreEvent(ev)`: kiểm tra `validateEvent(ev)`, trả `false` nếu id đã tồn tại trong `state.events`, ngược lại push sự kiện vào `state.events`, `save()`, `notify()`, trả `true`. Tất cả hàm mutate trả thất bại và không đổi `state` khi `isReadOnly() === true`.
+- `unexcludeOccurrence(masterId, isoDate)`: gỡ `isoDate` khỏi `recurrence.exdates` của master event, `save()`, `notify()`; trả `false` nếu master không tồn tại, không lặp, hoặc ngày không có trong `exdates`.
 - `save()` phân biệt lỗi: `readOnly` → `lastReason = "readonly"`; ném `QuotaExceededError` → `"quota"`; khác → `"other"`; lưu thành công → `null`. Xem `Cal.store.lastSaveReason()`.
 - `importEvents` thành công thêm trường `saved: true`; thất bại trả `{added:0, updated:0, skipped:records.length, duplicatesInFile:0, saved:false}`.
 - `app.js` importData: nếu `res.saved === false` hiển thị toast lỗi "Không lưu được: bộ nhớ trình duyệt đã đầy. Dữ liệu cũ vẫn được giữ." thay vì toast thành công; nhánh "Thay thế" chỉ hiện nút "Hoàn tác" khi nhập thành công. Trước khi import ước lượng `JSON.stringify(records).length * 2` bytes và từ chối sớm nếu vượt ~4.5MB.
 - `js/modal.js`: khi `createEvent`/`updateEvent` trả null do `lastSaveReason() === "quota"` hiển thị thông điệp "bộ nhớ trình duyệt đã đầy" và KHÔNG đóng modal (dữ liệu nhập không bị mất).
+
+## Chế độ chỉ đọc (read-only, schemaVersion > hiện tại)
+
+- `js/store.js`: `isReadOnly()` trả `true`; mọi hàm mutate (`createEvent`, `updateEvent`, `deleteEvent`, `excludeOccurrence`, `unexcludeOccurrence`, `restoreEvent`, `importEvents`, `setSettings`, `setHiddenCategories`, `setSidebarCollapsed`) trả thất bại, không đổi `state`, không `notify()` (qua `save()` trả `false`).
+- `js/app.js`: `#status-right` hiển thị nhãn cố định "🔒 chỉ đọc (dữ liệu từ phiên bản mới hơn)"; nút "+ Tạo sự kiện" (`#btn-new-event`) bị `disabled`; click/Enter trên ô ngày ở view Tháng không mở form tạo.
+- `js/interactions.js`: `onPointerDown` thoát sớm khi `isReadOnly()` → không tạo/kéo/resize sự kiện.
+- `js/modal.js`: modal xem chi tiết ở chế độ chỉ đọc ẩn nút "Sửa" và "Xóa" (chỉ còn "Đóng").
 
 Drag-create flow:
 pointerdown on empty day column → interactions tracks drag → ghost rendered live → pointerup → modal.openQuick({date,start,end,anchorRect}) → user submits → store.createEvent → notify → renderAll → overlap layout applies.

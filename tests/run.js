@@ -361,6 +361,95 @@ test("store: readOnly mode -> importEvents replace does not clear events", funct
   assert(Cal.store.saveError() === true, "saveError should be true");
 });
 
+// Chỉ đọc: mọi hàm ghi trả thất bại và không đổi state
+test("store: readOnly mode -> restoreEvent returns false, events không đổi", function () {
+  const raw = JSON.stringify({ schemaVersion: 99, events: [{ id: "x", title: "t", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1 }], settings: { hiddenCategories: [], sidebarCollapsed: false } });
+  const { Cal } = fresh(raw);
+  const before = Cal.store.allEvents().slice();
+  const ev = { id: "new-id", title: "Mới", date: "2026-01-02", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1 };
+  assert(Cal.store.restoreEvent(ev) === false, "restoreEvent phải trả false ở chế độ chỉ đọc");
+  assertEqual(Cal.store.allEvents().length, before.length, "state.events phải giữ nguyên");
+  assert(Cal.store.saveError() === true, "saveError phải true");
+});
+
+test("store: readOnly mode -> unexcludeOccurrence returns false, events không đổi", function () {
+  const raw = JSON.stringify({ schemaVersion: 99, events: [{ id: "x", title: "t", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1, recurrence: { freq: "daily", interval: 1, until: "2026-01-05", exdates: ["2026-01-03"] } }], settings: { hiddenCategories: [], sidebarCollapsed: false } });
+  const { Cal } = fresh(raw);
+  const before = Cal.store.eventsInRange("2026-01-01", "2026-01-05").length;
+  assert(Cal.store.unexcludeOccurrence("x", "2026-01-03") === false, "unexcludeOccurrence phải trả false ở chế độ chỉ đọc");
+  assertEqual(Cal.store.eventsInRange("2026-01-01", "2026-01-05").length, before, "state.events phải giữ nguyên");
+  assert(Cal.store.saveError() === true, "saveError phải true");
+});
+
+// Undo xóa: restoreEvent
+test("store: restoreEvent gán lại sự kiện đã xóa giữ nguyên id và createdAt", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({ title: "T", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work" });
+  const createdAt = ev.createdAt;
+  assert(Cal.store.deleteEvent(ev.id) === true);
+  assertEqual(Cal.store.allEvents().length, 0);
+  assert(Cal.store.restoreEvent(ev) === true, "restoreEvent phải trả true");
+  const after = Cal.store.allEvents();
+  assertEqual(after.length, 1);
+  assertEqual(after[0].id, ev.id, "id phải giữ nguyên");
+  assertEqual(after[0].createdAt, createdAt, "createdAt phải giữ nguyên");
+  assertEqual(after[0].title, "T");
+});
+
+test("store: restoreEvent id trùng trả false và không thêm sự kiện", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({ title: "T", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work" });
+  assert(Cal.store.restoreEvent(ev) === false, "id trùng phải trả false");
+  assertEqual(Cal.store.allEvents().length, 1, "không được thêm sự kiện trùng id");
+});
+
+test("store: xóa nhiều sự kiện rồi restoreEvent -> danh sách y hệt trước (cùng id, thứ tự không quan trọng)", function () {
+  const { Cal } = fresh(EMPTY);
+  const evs = [
+    Cal.store.createEvent({ title: "A", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work" }),
+    Cal.store.createEvent({ title: "B", date: "2026-01-02", start: "10:00", end: "11:00", categoryId: "personal" }),
+    Cal.store.createEvent({ title: "C", date: "2026-01-03", start: "11:00", end: "12:00", categoryId: "study" })
+  ];
+  const snapshots = evs.map(function (e) { return Object.assign({}, e); });
+  evs.forEach(function (e) { assert(Cal.store.deleteEvent(e.id) === true); });
+  assertEqual(Cal.store.allEvents().length, 0);
+  snapshots.forEach(function (s) { assert(Cal.store.restoreEvent(s) === true, "restore " + s.id); });
+  const after = Cal.store.allEvents();
+  assertEqual(after.length, 3);
+  const beforeIds = snapshots.map(function (e) { return e.id; }).sort();
+  const afterIds = after.map(function (e) { return e.id; }).sort();
+  assertEqual(beforeIds.join(","), afterIds.join(","), "danh sách id phải y hệt trước");
+  snapshots.forEach(function (s) {
+    const found = after.find(function (e) { return e.id === s.id; });
+    assert(found, "tìm thấy sự kiện " + s.id);
+    assertEqual(found.createdAt, s.createdAt, "createdAt của " + s.id + " phải giữ nguyên");
+    assertEqual(found.title, s.title, "title của " + s.id + " phải giữ nguyên");
+  });
+});
+
+// unexcludeOccurrence: gỡ ngày khỏi exdates, occurrence xuất hiện lại
+test("store: unexcludeOccurrence gỡ ngày khỏi exdates, occurrence xuất hiện lại", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({
+    title: "Daily", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work",
+    recurrence: { freq: "daily", interval: 1, until: "2026-01-05" }
+  });
+  assertEqual(Cal.store.eventsInRange("2026-01-01", "2026-01-05").length, 5, "5 occurrence trước khi loại");
+  assert(Cal.store.excludeOccurrence(ev.id, "2026-01-03") === true);
+  assertEqual(Cal.store.eventsInRange("2026-01-01", "2026-01-05").length, 4, "4 occurrence sau khi loại");
+  assert(Cal.store.unexcludeOccurrence(ev.id, "2026-01-03") === true, "unexcludeOccurrence phải trả true");
+  const events = Cal.store.eventsInRange("2026-01-01", "2026-01-05");
+  assertEqual(events.length, 5, "occurrence phải xuất hiện lại sau khi hoàn tác");
+  assert(events.some(function (e) { return e.date === "2026-01-03"; }), "2026-01-03 phải có trong danh sách");
+});
+
+test("store: unexcludeOccurrence ngày không có trong exdates trả false", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({ title: "T", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", recurrence: { freq: "daily", interval: 1, until: "2026-01-03" } });
+  assert(Cal.store.unexcludeOccurrence(ev.id, "2026-01-02") === false, "ngày không bị loại phải trả false");
+});
+
+
 // Validation tests
 test("validateEvent: rejects end <= start", function () {
   const { Cal } = fresh(EMPTY);

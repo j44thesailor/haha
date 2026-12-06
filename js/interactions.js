@@ -205,6 +205,7 @@
   }
 
   function onPointerDown(e) {
+    if (Cal.store.isReadOnly()) return;
     if (e.button !== 0) return;
 
     const target = e.target;
