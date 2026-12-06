@@ -15,6 +15,17 @@
     return c ? c.name : id;
   }
 
+  function formatDateVN(d) {
+    return new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(d);
+  }
+
+  function eventAriaLabel(ev, occDate) {
+    const date = occDate || ev.date;
+    const d = Cal.date.parseISODate(date);
+    const label = ev.title + ", " + ev.start + " đến " + ev.end + ", " + formatDateVN(d);
+    return ev.recurrence ? label + ", lặp lại" : label;
+  }
+
   function renderMiniCal(container, state, events) {
     container.innerHTML = "";
     const now = new Date();
@@ -26,8 +37,8 @@
     wrap.className = "mini-cal";
     const head = document.createElement("div");
     head.className = "mini-cal-head";
-    const prev = document.createElement("button"); prev.textContent = "‹"; prev.dataset.act = "prev";
-    const next = document.createElement("button"); next.textContent = "›"; next.dataset.act = "next";
+    const prev = document.createElement("button"); prev.textContent = "‹"; prev.dataset.act = "prev"; prev.setAttribute("aria-label", "Tháng trước");
+    const next = document.createElement("button"); next.textContent = "›"; next.dataset.act = "next"; next.setAttribute("aria-label", "Tháng sau");
     const t = document.createElement("span"); t.textContent = new Intl.DateTimeFormat("vi-VN", { month: "long", year: "numeric" }).format(state.currentDate);
     head.appendChild(prev); head.appendChild(t); head.appendChild(next);
     wrap.appendChild(head);
@@ -40,13 +51,18 @@
     });
     for (let i = 0; i < 42; i++) {
       const d = Cal.date.addDays(start, i);
-      const cell = document.createElement("div");
+      const cell = document.createElement("button");
+      cell.type = "button";
       cell.className = "mini-day";
       if (d.getMonth() !== month) cell.classList.add("other");
-      if (Cal.date.isSameDay(d, now)) cell.classList.add("today");
+      if (Cal.date.isSameDay(d, now)) {
+        cell.classList.add("today");
+        cell.setAttribute("aria-current", "date");
+      }
       if (Cal.date.isSameDay(d, state.currentDate)) cell.classList.add("selected");
       cell.textContent = d.getDate();
       cell.dataset.iso = Cal.date.toISODate(d);
+      cell.setAttribute("aria-label", formatDateVN(d));
       grid.appendChild(cell);
     }
     wrap.appendChild(grid);
@@ -89,9 +105,12 @@
         ev.style.borderLeftColor = catColor(e.categoryId);
         const titleText = (e.recurrence ? "↻ " : "") + e.title;
         ev.textContent = titleText;
-ev.dataset.eventId = e.masterId || e.id;
-if (e.isOccurrence === true) ev.dataset.occDate = e.date;
-list.appendChild(ev);
+        ev.setAttribute("role", "button");
+        ev.setAttribute("tabindex", "0");
+        ev.setAttribute("aria-label", eventAriaLabel(e, e.isOccurrence === true ? e.date : null));
+        ev.dataset.eventId = e.masterId || e.id;
+        if (e.isOccurrence === true) ev.dataset.occDate = e.date;
+        list.appendChild(ev);
       });
       if (dayEvents.length > max) {
         const more = document.createElement("div");
@@ -101,6 +120,8 @@ list.appendChild(ev);
         list.appendChild(more);
       }
       cell.appendChild(list);
+      cell.setAttribute("tabindex", "0");
+      cell.setAttribute("aria-label", formatDateVN(d) + (dayEvents.length ? ", " + dayEvents.length + " sự kiện" : ""));
       cell.dataset.iso = iso;
       grid.appendChild(cell);
     }
@@ -275,9 +296,12 @@ list.appendChild(ev);
           const resizeHandle = document.createElement("div");
           resizeHandle.className = "tg-resize-handle";
           ev.appendChild(resizeHandle);
-ev.dataset.eventId = it.ev.masterId || it.ev.id;
-if (it.ev.isOccurrence === true) ev.dataset.occDate = it.ev.date;
-col.appendChild(ev);
+          ev.setAttribute("role", "button");
+          ev.setAttribute("tabindex", "0");
+          ev.setAttribute("aria-label", eventAriaLabel(it.ev, it.ev.isOccurrence === true ? it.ev.date : null));
+          ev.dataset.eventId = it.ev.masterId || it.ev.id;
+          if (it.ev.isOccurrence === true) ev.dataset.occDate = it.ev.date;
+          col.appendChild(ev);
         });
       grid.appendChild(col);
     });

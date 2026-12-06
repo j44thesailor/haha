@@ -241,6 +241,12 @@ function restoreState(snap) { state = snap; }
       const expanded = expandEventInRange(ev, startISO, endISO);
       for (let i = 0; i < expanded.length; i++) { out.push(expanded[i]); }
     });
+    out.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      if (a.start !== b.start) return a.start < b.start ? -1 : 1;
+      if (a.end !== b.end) return a.end < b.end ? -1 : 1;
+      return a.title.localeCompare(b.title);
+    });
     return out;
   }
 

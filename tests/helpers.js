@@ -22,6 +22,7 @@ function makeElement(tag, doc) {
     rows: 0,
     disabled: false,
     offsetParent: null,
+    tagName: tag.toUpperCase(),
     appendChild: function (child) {
       child.parentNode = this;
       this.children.push(child);
@@ -35,7 +36,7 @@ function makeElement(tag, doc) {
     remove: function () { if (this.parentNode) this.parentNode.removeChild(this); },
     getBoundingClientRect: function () { return { left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 }; },
     classList: null,
-    setAttribute: function (name, value) { this.attributes[name] = value; if (name === "id") this.id = value; },
+    setAttribute: function (name, value) { this.attributes[name] = value; if (name === "id") this.id = value; if (name.startsWith("data-")) this.dataset[name.slice(5)] = value; },
     getAttribute: function (name) { return this.attributes[name] !== undefined ? this.attributes[name] : (name === "id" ? this.id : undefined); },
     addEventListener: function (type, cb) { if (!this._listeners[type]) this._listeners[type] = []; this._listeners[type].push(cb); },
     removeEventListener: function (type, cb) { if (!this._listeners[type]) return; this._listeners[type] = this._listeners[type].filter(function (f) { return f !== cb; }); },

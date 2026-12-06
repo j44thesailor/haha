@@ -413,6 +413,51 @@ test("store: XSS payload in title/description stored as-is (no sanitization in s
   assertEqual(ev.description, xssDesc, "description stored as-is");
 });
 
+// eventsInRange sorting: same day events sorted by start, end, title
+test("store: eventsInRange returns events sorted by date, start, end, title", function () {
+  const { Cal } = fresh(EMPTY);
+  const date = "2026-01-15";
+  // Create in reverse time order: 18:00, 07:00, 12:00
+  Cal.store.createEvent({ title: "Event 18:00", date: date, start: "18:00", end: "19:00", categoryId: "work" });
+  Cal.store.createEvent({ title: "Event 07:00", date: date, start: "07:00", end: "08:00", categoryId: "work" });
+  Cal.store.createEvent({ title: "Event 12:00", date: date, start: "12:00", end: "13:00", categoryId: "work" });
+  const events = Cal.store.eventsForDate(date);
+  assertEqual(events.length, 3);
+  assertEqual(events[0].start, "07:00", "first should be 07:00");
+  assertEqual(events[1].start, "12:00", "second should be 12:00");
+  assertEqual(events[2].start, "18:00", "third should be 18:00");
+});
+
+// eventsInRange sorting: multiple days sorted by date then time
+test("store: eventsInRange sorts across multiple days", function () {
+  const { Cal } = fresh(EMPTY);
+  Cal.store.createEvent({ title: "Day2 10:00", date: "2026-01-16", start: "10:00", end: "11:00", categoryId: "work" });
+  Cal.store.createEvent({ title: "Day1 14:00", date: "2026-01-15", start: "14:00", end: "15:00", categoryId: "work" });
+  Cal.store.createEvent({ title: "Day1 09:00", date: "2026-01-15", start: "09:00", end: "10:00", categoryId: "work" });
+  const events = Cal.store.eventsInRange("2026-01-15", "2026-01-16");
+  assertEqual(events.length, 3);
+  assertEqual(events[0].date, "2026-01-15");
+  assertEqual(events[0].start, "09:00");
+  assertEqual(events[1].date, "2026-01-15");
+  assertEqual(events[1].start, "14:00");
+  assertEqual(events[2].date, "2026-01-16");
+  assertEqual(events[2].start, "10:00");
+});
+
+// eventsInRange sorting: same time different titles sorted by title
+test("store: eventsInRange sorts by title when date, start, end are equal", function () {
+  const { Cal } = fresh(EMPTY);
+  const date = "2026-01-15";
+  Cal.store.createEvent({ title: "Zebra", date: date, start: "10:00", end: "11:00", categoryId: "work" });
+  Cal.store.createEvent({ title: "Alpha", date: date, start: "10:00", end: "11:00", categoryId: "work" });
+  Cal.store.createEvent({ title: "Beta", date: date, start: "10:00", end: "11:00", categoryId: "work" });
+  const events = Cal.store.eventsForDate(date);
+  assertEqual(events.length, 3);
+  assertEqual(events[0].title, "Alpha");
+  assertEqual(events[1].title, "Beta");
+  assertEqual(events[2].title, "Zebra");
+});
+
 // Import Events tests
 test("importEvents: deduplicates duplicate IDs in file (last wins)", function () {
   const { Cal } = fresh(EMPTY);
@@ -1963,6 +2008,171 @@ test("pickers: Escape key closes open popover", function () {
   // This verifies the API structure supports it
   assert(typeof picker.trigger.setAttribute === "function", "trigger has setAttribute");
   assert(typeof picker.trigger.addEventListener === "function" || true, "trigger can listen");
+});
+
+// ==================== A11Y TESTS ====================
+
+test("a11y: month-event has role=button, tabindex=0, aria-label", function () {
+  const { Cal, document } = fresh(EMPTY);
+  const container = document.createElement("div");
+  // 2026-01-16 is Friday (Thứ Sáu)
+  const state = { currentDate: new Date(2026, 0, 16), hiddenCategories: [] };
+  const events = [{ id: "e1", title: "Họp nhóm", date: "2026-01-16", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1, recurrence: null }];
+  Cal.views.renderMonth(container, state, events);
+  const ev = container.querySelector(".month-event");
+  assert(ev !== null, "month-event exists");
+  assertEqual(ev.getAttribute("role"), "button", "role=button");
+  assertEqual(ev.getAttribute("tabindex"), "0", "tabindex=0");
+  const ariaLabel = ev.getAttribute("aria-label");
+  assert(ariaLabel !== null, "aria-label exists");
+  assert(ariaLabel.includes("Họp nhóm"), "aria-label includes title");
+  assert(ariaLabel.includes("09:00 đến 10:00"), "aria-label includes time range");
+  assert(ariaLabel.includes("Thứ Sáu"), "aria-label includes weekday");
+  assert(!ariaLabel.includes("lặp lại"), "non-recurring event does not include 'lặp lại'");
+});
+
+test("a11y: month-event with recurrence includes 'lặp lại' in aria-label", function () {
+  const { Cal, document } = fresh(EMPTY);
+  const container = document.createElement("div");
+  const state = { currentDate: new Date(2026, 0, 16), hiddenCategories: [] };
+  const events = [{ id: "e1", title: "Họp nhóm", date: "2026-01-16", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1, recurrence: { freq: "weekly", interval: 1 } }];
+  Cal.views.renderMonth(container, state, events);
+  const ev = container.querySelector(".month-event");
+  assert(ev !== null, "month-event exists");
+  const ariaLabel = ev.getAttribute("aria-label");
+  assert(ariaLabel !== null, "aria-label exists");
+  assert(ariaLabel.includes("lặp lại"), "recurring event includes 'lặp lại'");
+});
+
+test("a11y: tg-event has role=button, tabindex=0, aria-label", function () {
+  const { Cal, document } = fresh(EMPTY);
+  const container = document.createElement("div");
+  const state = { currentDate: new Date(2026, 0, 16), hiddenCategories: [] };
+  const events = [{ id: "e1", title: "Họp nhóm", date: "2026-01-16", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1, recurrence: null }];
+  Cal.views.renderWeek(container, state, events);
+  const ev = container.querySelector(".tg-event");
+  assert(ev !== null, "tg-event exists");
+  assertEqual(ev.getAttribute("role"), "button", "role=button");
+  assertEqual(ev.getAttribute("tabindex"), "0", "tabindex=0");
+  const ariaLabel = ev.getAttribute("aria-label");
+  assert(ariaLabel !== null, "aria-label exists");
+  assert(ariaLabel.includes("Họp nhóm"), "aria-label includes title");
+  assert(ariaLabel.includes("09:00 đến 10:00"), "aria-label includes time range");
+});
+
+test("a11y: tg-event with recurrence includes 'lặp lại' in aria-label", function () {
+  const { Cal, document } = fresh(EMPTY);
+  const container = document.createElement("div");
+  const state = { currentDate: new Date(2026, 0, 16), hiddenCategories: [] };
+  const events = [{ id: "e1", title: "Họp nhóm", date: "2026-01-16", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1, recurrence: { freq: "daily", interval: 1 } }];
+  Cal.views.renderWeek(container, state, events);
+  const ev = container.querySelector(".tg-event");
+  assert(ev !== null, "tg-event exists");
+  const ariaLabel = ev.getAttribute("aria-label");
+  assert(ariaLabel !== null, "aria-label exists");
+  assert(ariaLabel.includes("lặp lại"), "recurring event includes 'lặp lại'");
+});
+
+test("a11y: month-cell has tabindex=0 and aria-label with date and event count", function () {
+  const { Cal, document } = fresh(EMPTY);
+  const container = document.createElement("div");
+  const state = { currentDate: new Date(2026, 0, 16), hiddenCategories: [] };
+  const events = [{ id: "e1", title: "Event 1", date: "2026-01-16", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1 }];
+  Cal.views.renderMonth(container, state, events);
+  const cells = container.querySelectorAll(".month-cell");
+  let cell = null;
+  for (let i = 0; i < cells.length; i++) {
+    if (cells[i].dataset && cells[i].dataset.iso === "2026-01-16") {
+      cell = cells[i];
+      break;
+    }
+  }
+  assert(cell !== null, "month-cell exists");
+  assertEqual(cell.getAttribute("tabindex"), "0", "tabindex=0");
+  const ariaLabel = cell.getAttribute("aria-label");
+  assert(ariaLabel !== null, "aria-label exists");
+  assert(ariaLabel.includes("Thứ Sáu"), "aria-label includes weekday");
+  assert(ariaLabel.includes("1 sự kiện"), "aria-label includes event count");
+});
+
+test("a11y: month-cell without events has aria-label without event count", function () {
+  const { Cal, document } = fresh(EMPTY);
+  const container = document.createElement("div");
+  const state = { currentDate: new Date(2026, 0, 16), hiddenCategories: [] };
+  const events = [];
+  Cal.views.renderMonth(container, state, events);
+  const cells = container.querySelectorAll(".month-cell");
+  let cell = null;
+  for (let i = 0; i < cells.length; i++) {
+    if (cells[i].dataset && cells[i].dataset.iso === "2026-01-16") {
+      cell = cells[i];
+      break;
+    }
+  }
+  assert(cell !== null, "month-cell exists");
+  const ariaLabel = cell.getAttribute("aria-label");
+  assert(ariaLabel !== null, "aria-label exists");
+  assert(!ariaLabel.includes("sự kiện"), "aria-label does not include event count when zero");
+});
+
+test("a11y: mini-day is button with aria-label and aria-current for today", function () {
+  const { Cal, document } = fresh(EMPTY);
+  const container = document.createElement("div");
+  // Use current date for state so "today" matches
+  const now = new Date();
+  const state = { currentDate: now, hiddenCategories: [] };
+  const events = [];
+  Cal.views.renderMiniCal(container, state, events);
+  const dayButtons = container.querySelectorAll(".mini-day");
+  let todayBtn = null;
+  for (let i = 0; i < dayButtons.length; i++) {
+    if (dayButtons[i].classList && dayButtons[i].classList.contains("today")) {
+      todayBtn = dayButtons[i];
+      break;
+    }
+  }
+  assert(todayBtn !== null, "today mini-day exists");
+  assertEqual(todayBtn.tagName, "BUTTON", "mini-day is a button");
+  // Check type property (set via cell.type = "button") or attribute
+  const typeVal = todayBtn.type || todayBtn.getAttribute("type");
+  assertEqual(typeVal, "button", "button type=button");
+  assert(todayBtn.getAttribute("aria-label") !== null, "aria-label exists");
+  assertEqual(todayBtn.getAttribute("aria-current"), "date", "aria-current=date for today");
+});
+
+test("a11y: mini-cal prev/next buttons have aria-label", function () {
+  const { Cal, document } = fresh(EMPTY);
+  const container = document.createElement("div");
+  const now = new Date();
+  const state = { currentDate: now, hiddenCategories: [] };
+  const events = [];
+  Cal.views.renderMiniCal(container, state, events);
+  const buttons = container.querySelectorAll("button");
+  let prevBtn = null, nextBtn = null;
+  for (let i = 0; i < buttons.length; i++) {
+    if (buttons[i].dataset && buttons[i].dataset.act === "prev") prevBtn = buttons[i];
+    if (buttons[i].dataset && buttons[i].dataset.act === "next") nextBtn = buttons[i];
+  }
+  assert(prevBtn !== null, "prev button exists");
+  assert(nextBtn !== null, "next button exists");
+  assertEqual(prevBtn.getAttribute("aria-label"), "Tháng trước", "prev aria-label");
+  assertEqual(nextBtn.getAttribute("aria-label"), "Tháng sau", "next aria-label");
+});
+
+test("a11y: eventAriaLabel formats correctly for Vietnamese locale", function () {
+  const { Cal } = fresh(EMPTY);
+  // We can't directly test the internal function, but we can test via renderMonth
+  const { document } = fresh(EMPTY);
+  const container = document.createElement("div");
+  const state = { currentDate: new Date(2026, 11, 25), hiddenCategories: [] }; // 2026-12-25 is Friday
+  const events = [{ id: "e1", title: "Giáng sinh", date: "2026-12-25", start: "18:00", end: "20:00", categoryId: "personal", description: "", createdAt: 1, updatedAt: 1 }];
+  Cal.views.renderMonth(container, state, events);
+  const ev = container.querySelector(".month-event");
+  const ariaLabel = ev.getAttribute("aria-label");
+  assert(ariaLabel.includes("Giáng sinh"), "includes title");
+  assert(ariaLabel.includes("18:00 đến 20:00"), "includes time range");
+  assert(ariaLabel.includes("Thứ Sáu"), "includes Vietnamese weekday");
+  assert(ariaLabel.includes("25 tháng 12, 2026"), "includes Vietnamese date format");
 });
 
 let pass = 0, fail = 0, knownFail = 0, knownPass = 0;

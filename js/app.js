@@ -106,6 +106,15 @@
       }
     }
 
+    // Update header aria attributes
+    updateHeaderAria();
+
+    // Announce view change via aria-live region
+    const liveRegion = document.getElementById("aria-live-announcer");
+    if (liveRegion) {
+      liveRegion.textContent = "Đang xem " + titleForView();
+    }
+
     // giữ vị trí cuộn của .tg-body qua mỗi lần render (Tuần/Ngày)
     if (keepScroll) {
       const bodyNew = document.querySelector(".tg-body");
@@ -148,6 +157,34 @@
     document.getElementById("btn-new-event").addEventListener("click", function () {
       Cal.modal.openNew({ date: Cal.date.toISODate(state.currentDate), start: "09:00", end: "10:00" });
     });
+
+    // Set initial aria attributes for header buttons
+    const btnSidebar = document.getElementById("btn-sidebar");
+    btnSidebar.setAttribute("aria-label", "Thu gọn thanh bên");
+    btnSidebar.setAttribute("aria-expanded", "false");
+    const btnPrev = document.getElementById("btn-prev");
+    const btnNext = document.getElementById("btn-next");
+    const viewSwitchButtons = document.querySelectorAll(".view-switch button");
+
+    function updateHeaderAria() {
+      // Update prev/next aria-label based on current view
+      const viewLabels = {
+        month: { prev: "Tháng trước", next: "Tháng sau" },
+        week: { prev: "Tuần trước", next: "Tuần sau" },
+        day: { prev: "Ngày trước", next: "Ngày sau" }
+      };
+      const labels = viewLabels[state.view] || viewLabels.month;
+      btnPrev.setAttribute("aria-label", labels.prev);
+      btnNext.setAttribute("aria-label", labels.next);
+      // Update view switch buttons aria-pressed
+      viewSwitchButtons.forEach(function (b) {
+        b.setAttribute("aria-pressed", b.dataset.view === state.view ? "true" : "false");
+      });
+      // Update sidebar toggle aria-expanded
+      const isCollapsed = state.sidebarCollapsed || (narrowMedia.matches && sidebarEl.classList.contains("open"));
+      btnSidebar.setAttribute("aria-expanded", isCollapsed ? "true" : "false");
+    }
+    updateHeaderAria();
 
     document.querySelectorAll(".view-switch button").forEach(function (b) {
       b.addEventListener("click", function () {
@@ -193,6 +230,27 @@
         const iso = cell.dataset.iso;
         Cal.modal.openNew({ date: iso, start: "09:00", end: "10:00" });
         return;
+      }
+    });
+
+    // view container keydown (delegation) for keyboard accessibility
+    vc.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const evEl = e.target.closest("[data-event-id]");
+      if (evEl) {
+        e.preventDefault();
+        e.stopPropagation();
+        Cal.modal.openView(evEl.dataset.eventId, evEl.dataset.occDate);
+        return;
+      }
+      if (state.view === "month") {
+        const cell = e.target.closest(".month-cell");
+        if (cell && e.target === cell) {
+          e.preventDefault();
+          const iso = cell.dataset.iso;
+          Cal.modal.openNew({ date: iso, start: "09:00", end: "10:00" });
+          return;
+        }
       }
     });
 
