@@ -12,18 +12,22 @@
   ];
 
   const BACKUP_PREFIX = "calendar.v1.backup.";
-  let readOnly = false;
-  let saveError = false;
-  let banner = null;
-  let backupCounter = 0;
+let readOnly = false;
+let saveError = false;
+let lastReason = null;
+let banner = null;
+let backupCounter = 0;
   function backupKey(){return BACKUP_PREFIX + Date.now() + "-" + (++backupCounter);}
   function pruneBackups(){const keys=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf(BACKUP_PREFIX)===0)keys.push(k);}keys.sort();while(keys.length>3){localStorage.removeItem(keys.shift());}}
   function backupRaw(raw){try{localStorage.setItem(backupKey(),raw);pruneBackups();}catch(e){}}
   function normalizeSettings(s){if(!s||typeof s!=="object")s={};if(!Array.isArray(s.hiddenCategories))s.hiddenCategories=[];if(typeof s.sidebarCollapsed!=="boolean")s.sidebarCollapsed=false;return s;}
   function filterEvents(parsed){const events=Array.isArray(parsed.events)?parsed.events:[];const valid=[];let dropped=0;events.forEach(function(e){const copy=(e&&typeof e==="object")?Object.assign({},e):e;if(typeof copy.description!=="string")copy.description="";if(typeof copy.createdAt!=="number")copy.createdAt=Date.now();if(typeof copy.updatedAt!=="number")copy.updatedAt=Date.now();if(validateEvent(copy))valid.push(copy);else dropped++;});return {events:valid,dropped:dropped};}
 
-  let state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
-  const subscribers = [];
+let state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
+const subscribers = [];
+
+function snapshotState() { return JSON.parse(JSON.stringify(state)); }
+function restoreState(snap) { state = snap; }
 
   function load() {
     // returns object with special flags handled by init/reload
@@ -53,10 +57,12 @@
   }
 
   function save() {
-    if (readOnly) { saveError = true; return false; }
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); saveError = false; return true; }
-    catch (e) { saveError = true; return false; }
+    if (readOnly) { saveError = true; lastReason = "readonly"; return false; }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); saveError = false; lastReason = null; return true; }
+    catch (e) { saveError = true; lastReason = (e && e.name === "QuotaExceededError") ? "quota" : "other"; return false; }
   }
+
+  function lastSaveReason() { return lastReason; }
 
   function notify() {
     subscribers.forEach(function (fn) { try { fn(state); } catch (e) {} });
@@ -244,8 +250,9 @@
     if (!ev || !ev.recurrence) return false;
     if (!Array.isArray(ev.recurrence.exdates)) ev.recurrence.exdates = [];
     if (ev.recurrence.exdates.indexOf(isoDate) === -1) {
+      const snap = snapshotState();
       ev.recurrence.exdates.push(isoDate);
-      save();
+      if (!save()) { restoreState(snap); return false; }
       notify();
     }
     return true;
@@ -266,8 +273,9 @@
       updatedAt: Date.now()
     };
     if (!validateEvent(ev)) return null;
+    const snap = snapshotState();
     state.events.push(ev);
-    save();
+    if (!save()) { restoreState(snap); return null; }
     notify();
     return ev;
   }
@@ -287,8 +295,9 @@
     if (data.recurrence !== undefined) copy.recurrence = data.recurrence;
     copy.updatedAt = Date.now();
     if (!validateEvent(copy)) return null;
+    const snap = snapshotState();
     state.events[idx] = copy;
-    save();
+    if (!save()) { restoreState(snap); return null; }
     notify();
     return copy;
   }
@@ -296,9 +305,10 @@
   function deleteEvent(id) {
     if (readOnly) { saveError = true; return false; }
     const before = state.events.length;
+    const snap = snapshotState();
     state.events = state.events.filter(function (e) { return e.id !== id; });
     if (state.events.length !== before) {
-      save();
+      if (!save()) { restoreState(snap); return false; }
       notify();
       return true;
     }
@@ -306,22 +316,25 @@
   }
 
   function setHiddenCategories(arr) {
+    const snap = snapshotState();
     state.settings.hiddenCategories = Array.isArray(arr) ? arr.slice() : [];
-    save();
+    if (!save()) { restoreState(snap); return; }
     notify();
   }
 
   function setSidebarCollapsed(v) {
+    const snap = snapshotState();
     state.settings.sidebarCollapsed = !!v;
-    save();
+    if (!save()) { restoreState(snap); return; }
     notify();
   }
 
   function setSettings(partial) {
     if (!partial || typeof partial !== "object") partial = {};
+    const snap = snapshotState();
     if (partial.hiddenCategories !== undefined) state.settings.hiddenCategories = Array.isArray(partial.hiddenCategories) ? partial.hiddenCategories.slice() : state.settings.hiddenCategories;
     if (partial.sidebarCollapsed !== undefined) state.settings.sidebarCollapsed = !!partial.sidebarCollapsed;
-    save();
+    if (!save()) { restoreState(snap); return; }
     notify();
   }
   function reload() {
@@ -352,8 +365,8 @@
   }
 
   function importEvents(records, mode) {
-    if (readOnly) { saveError = true; return { added: 0, updated: 0, skipped: records ? records.length : 0, duplicatesInFile: 0 }; }
-    if (!Array.isArray(records)) return { added: 0, updated: 0, skipped: 0, duplicatesInFile: 0 };
+    if (readOnly) { saveError = true; lastReason = "readonly"; return { added: 0, updated: 0, skipped: records ? records.length : 0, duplicatesInFile: 0, saved: false }; }
+    if (!Array.isArray(records)) return { added: 0, updated: 0, skipped: 0, duplicatesInFile: 0, saved: false };
     let skipped = 0;
     const seen = {};
     const deduped = [];
@@ -377,10 +390,13 @@
       for (let i = 0; i < deduped.length; i++) { if (deduped[i].id === copy.id) { idx = i; break; } }
       if (idx !== -1) deduped[idx] = copy; else deduped.push(copy);
     });
+    const snap = snapshotState();
+    function failImport() { restoreState(snap); return { added: 0, updated: 0, skipped: records.length, duplicatesInFile: 0, saved: false }; }
     if (mode === "replace") {
       state.events = deduped.slice();
-      save(); notify();
-      return { added: deduped.length, updated: 0, skipped: skipped, duplicatesInFile: duplicatesInFile };
+      if (!save()) return failImport();
+      notify();
+      return { added: deduped.length, updated: 0, skipped: skipped, duplicatesInFile: duplicatesInFile, saved: true };
     }
     const map = {};
     state.events.forEach(function (e) { map[e.id] = e; });
@@ -390,8 +406,9 @@
       map[e.id] = e;
     });
     state.events = Object.keys(map).map(function (k) { return map[k]; });
-    save(); notify();
-    return { added: added, updated: updated, skipped: skipped, duplicatesInFile: duplicatesInFile };
+    if (!save()) return failImport();
+    notify();
+    return { added: added, updated: updated, skipped: skipped, duplicatesInFile: duplicatesInFile, saved: true };
   }
 
   function migrate(data) {
@@ -431,6 +448,7 @@
     getState: function () { return state; },
     isReadOnly: function () { return readOnly; },
     saveError: function () { return saveError; },
+    lastSaveReason: lastSaveReason,
     getBanner: function () { return banner; }
   };
 })();

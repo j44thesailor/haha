@@ -118,6 +118,17 @@
   var WEEKDAY_NAMES = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
   var WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
+  function showSaveFailure() {
+    const reason = typeof Cal.store.lastSaveReason === "function" ? Cal.store.lastSaveReason() : null;
+    if (reason === "quota") {
+      if (typeof Cal.toast !== "undefined") Cal.toast.show("Không lưu được: bộ nhớ trình duyệt đã đầy.", { type: "error" });
+    } else if (reason === "readonly") {
+      if (typeof Cal.toast !== "undefined") Cal.toast.show("Không lưu: chế độ chỉ đọc.", { type: "error" });
+    } else {
+      if (typeof Cal.toast !== "undefined") Cal.toast.show("Không lưu được sự kiện (dữ liệu lỗi).", { type: "error" });
+    }
+  }
+
   function formatDateShort(isoDate) {
     const d = Cal.date.parseISODate(isoDate);
     if (!d) return isoDate;
@@ -695,16 +706,10 @@
       const data = { title: title, date: date, start: start, end: end, categoryId: categoryId, description: description, recurrence: recurrence };
       if (mode === "new") {
         const created = Cal.store.createEvent(data);
-        if (!created) {
-          if (typeof Cal.toast !== "undefined") Cal.toast.show("Không lưu được sự kiện (chế độ chỉ đọc hoặc dữ liệu lỗi)", { type: "error" });
-          return;
-        }
+        if (!created) { showSaveFailure(); return; }
       } else {
         const res = Cal.store.updateEvent(currentEventId, data);
-        if (res === null) {
-          if (typeof Cal.toast !== "undefined") Cal.toast.show("Không lưu được: dữ liệu không hợp lệ", { type: "error" });
-          return;
-        }
+        if (res === null) { showSaveFailure(); return; }
       }
       close();
     });
@@ -860,10 +865,7 @@
 
       const data = { title: title, date: date, start: start, end: end, categoryId: categoryId, description: "" };
       const created = Cal.store.createEvent(data);
-      if (!created) {
-        if (typeof Cal.toast !== "undefined") Cal.toast.show("Không lưu được sự kiện (chế độ chỉ đọc hoặc dữ liệu lỗi)", { type: "error" });
-        return;
-      }
+      if (!created) { showSaveFailure(); return; }
       close();
       Cal.interactions && Cal.interactions.cancelGhost && Cal.interactions.cancelGhost();
     });

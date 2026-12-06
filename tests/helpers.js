@@ -158,8 +158,12 @@ function fresh(seed) {
   else if (seed && typeof seed === "object") Object.assign(data, seed);
 
   const localStorage = {
+    quotaExceeded: false,
     getItem: function (k) { return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
-    setItem: function (k, v) { data[k] = String(v); },
+    setItem: function (k, v) {
+      if (this.quotaExceeded) { const err = new Error("Quota exceeded"); err.name = "QuotaExceededError"; throw err; }
+      data[k] = String(v);
+    },
     removeItem: function (k) { delete data[k]; },
     clear: function () { for (const k in data) delete data[k]; },
     key: function (i) { return Object.keys(data)[i] || null; },

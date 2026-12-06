@@ -266,6 +266,13 @@
       try { data = JSON.parse(reader.result); } catch (err) { if (Cal.toast) Cal.toast.show("File không hợp lệ", { type: "error" }); e.target.value = ""; return; }
       const records = Array.isArray(data) ? data : (data && Array.isArray(data.events) ? data.events : null);
       if (!records) { if (Cal.toast) Cal.toast.show("Không tìm thấy danh sách sự kiện", { type: "error" }); e.target.value = ""; return; }
+      // Ước lượng dung lượng cần lưu (UTF-16: 2 bytes/ký tự), từ chối sớm nếu vượt ~4.5MB
+      const estimatedBytes = JSON.stringify(records).length * 2;
+      if (estimatedBytes > 4.5 * 1024 * 1024) {
+        if (Cal.toast) Cal.toast.show("Dữ liệu nhập quá lớn (dự kiến trên 4.5MB). Vui lòng chia thành các file nhỏ hơn.", { type: "error" });
+        e.target.value = "";
+        return;
+      }
       // compute stats
       const seen = {};
       let valid = 0, invalid = 0, dup = 0;
@@ -294,18 +301,25 @@
         existingCount: Cal.store.allEvents().length,
         onMerge: function () {
           const res = Cal.store.importEvents(records, "merge");
-          if (Cal.toast) Cal.toast.show("Đã nhập: " + res.added + " thêm, " + res.updated + " cập nhật, bỏ qua " + res.skipped, { type: "success" });
+          if (res.saved === false) {
+            if (Cal.toast) Cal.toast.show("Không lưu được: bộ nhớ trình duyệt đã đầy. Dữ liệu cũ vẫn được giữ.", { type: "error" });
+          } else {
+            if (Cal.toast) Cal.toast.show("Đã nhập: " + res.added + " thêm, " + res.updated + " cập nhật, bỏ qua " + res.skipped, { type: "success" });
+          }
           e.target.value = "";
         },
         onReplace: function () {
           const backup = Cal.store.allEvents().slice();
-          const n = backup.length;
           const res = Cal.store.importEvents(records, "replace");
-          if (Cal.toast) {
-            const toast = Cal.toast.show("Đã thay thế " + res.added + " sự kiện", { type: "success", actionLabel: "Hoàn tác", onAction: function () {
-              // restore
-              Cal.store.importEvents(backup, "replace");
-            }, timeout: 15000 });
+          if (res.saved === false) {
+            if (Cal.toast) Cal.toast.show("Không lưu được: bộ nhớ trình duyệt đã đầy. Dữ liệu cũ vẫn được giữ.", { type: "error" });
+          } else {
+            if (Cal.toast) {
+              const toast = Cal.toast.show("Đã thay thế " + res.added + " sự kiện", { type: "success", actionLabel: "Hoàn tác", onAction: function () {
+                // restore
+                Cal.store.importEvents(backup, "replace");
+              }, timeout: 15000 });
+            }
           }
           e.target.value = "";
         },

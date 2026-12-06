@@ -530,6 +530,66 @@ test("store: saveError returns true after failed save in readOnly", function () 
   assert(Cal.store.saveError() === true);
 });
 
+// ==================== QUOTA EXCEEDED TESTS ====================
+
+test("store: quota exceeded → createEvent trả null, trạng thái không đổi, lastSaveReason = quota", function () {
+  const { Cal, localStorage } = fresh(EMPTY);
+  const before = Cal.store.allEvents().slice();
+  localStorage.quotaExceeded = true;
+  const res = Cal.store.createEvent({ title: "t", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work" });
+  assert(res === null, "createEvent phải trả null khi lưu thất bại do quota");
+  assertEqual(Cal.store.lastSaveReason(), "quota", "lastSaveReason phải là 'quota'");
+  assertEqual(Cal.store.allEvents().length, before.length, "state.events phải giữ nguyên");
+  assertEqual(Cal.store.saveError(), true, "saveError phải true");
+  // sau khi hết đầy, thao tác lại thành công
+  localStorage.quotaExceeded = false;
+  const res2 = Cal.store.createEvent({ title: "t2", date: "2026-01-02", start: "09:00", end: "10:00", categoryId: "work" });
+  assert(res2 !== null, "sau khi xóa quota, createEvent phải thành công");
+  assertEqual(Cal.store.lastSaveReason(), null, "lastSaveReason phải null sau khi lưu thành công");
+  assertEqual(Cal.store.allEvents().length, before.length + 1, "sự kiện mới phải được lưu");
+});
+
+test("store: quota exceeded → importEvents trả saved:false, events giữ nguyên cả merge lẫn replace", function () {
+  const { Cal, localStorage } = fresh(EMPTY);
+  Cal.store.createEvent({ title: "Cũ", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work" });
+  const before = Cal.store.allEvents().slice();
+  localStorage.quotaExceeded = true;
+  const recs = [
+    { id: "moi1", title: "Mới 1", date: "2026-02-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1 },
+    { id: "moi2", title: "Mới 2", date: "2026-02-02", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1 }
+  ];
+  const rMerge = Cal.store.importEvents(recs, "merge");
+  assertEqual(rMerge.saved, false, "merge khi đầy phải có saved:false");
+  assertEqual(rMerge.added, 0);
+  assertEqual(rMerge.updated, 0);
+  assertEqual(rMerge.skipped, recs.length, "skipped phải bằng số bản ghi trong file");
+  assertEqual(rMerge.duplicatesInFile, 0);
+  assertEqual(Cal.store.allEvents().length, before.length, "merge phải không đổi events");
+  const rReplace = Cal.store.importEvents(recs, "replace");
+  assertEqual(rReplace.saved, false, "replace khi đầy phải có saved:false");
+  assertEqual(Cal.store.allEvents().length, before.length, "replace phải không đổi events");
+  localStorage.quotaExceeded = false;
+  const rMerge2 = Cal.store.importEvents(recs, "merge");
+  assertEqual(rMerge2.saved, true, "sau khi xóa quota, merge phải có saved:true");
+  assertEqual(rMerge2.added, 2);
+  assertEqual(Cal.store.allEvents().length, before.length + 2, "sự kiện mới phải được lưu");
+});
+
+test("store: sau khi hết bộ nhớ, updateEvent và deleteEvent lại thành công", function () {
+  const { Cal, localStorage } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({ title: "Cũ", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work" });
+  localStorage.quotaExceeded = true;
+  assert(Cal.store.updateEvent(ev.id, { title: "Sửa" }) === null, "updateEvent phải trả null khi đầy");
+  assertEqual(Cal.store.allEvents()[0].title, "Cũ", "sự kiện không được sửa");
+  assertEqual(Cal.store.deleteEvent(ev.id), false, "deleteEvent phải trả false khi đầy");
+  assertEqual(Cal.store.allEvents().length, 1, "sự kiện không được xóa");
+  localStorage.quotaExceeded = false;
+  assert(Cal.store.updateEvent(ev.id, { title: "Sửa" }) !== null, "updateEvent phải thành công sau khi xóa quota");
+  assertEqual(Cal.store.allEvents()[0].title, "Sửa");
+  assertEqual(Cal.store.deleteEvent(ev.id), true, "deleteEvent phải thành công sau khi xóa quota");
+  assertEqual(Cal.store.allEvents().length, 0);
+});
+
 // ==================== CALENDAR-VIEWS.JS TESTS ====================
 
 // Need DOM for these tests - we'll use a minimal DOM simulation
