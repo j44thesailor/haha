@@ -10,7 +10,7 @@ Dữ liệu lưu trong `localStorage` của trình duyệt. Giao diện tiếng 
 - Lọc theo danh mục (Công việc, Cá nhân, Học tập); xuất/nhập JSON.
 - Nhớ view đang xem; mở app luôn ở hôm nay.
 - **Đồng bộ nhiều thiết bị** (tùy chọn): đăng nhập Google để dùng cùng một lịch trên điện thoại và máy tính; chạy offline, tự đồng bộ khi có mạng (xem "Đồng bộ đa thiết bị").
-- **Trợ lý AI**: nhắn tiếng người vào ô chat dưới lịch, ví dụ `mai 4 giờ làm báo cáo, mỗi thứ 4 4 giờ học Hóa vô cơ`. AI hiểu ngày/giờ/lặp, tự chọn giờ trống nếu bạn không nói giờ, hiện bản xem trước (cảnh báo trùng lịch) rồi bạn bấm **Thêm** (có Hoàn tác).
+- **Trợ lý AI**: nhắn tiếng người vào ô chat dưới lịch, ví dụ `mai 4 giờ làm báo cáo, mỗi thứ 4 4 giờ học Hóa vô cơ`. AI hiểu ngày/giờ/lặp, tự chọn giờ trống nếu bạn không nói giờ, hiện bản xem trước (cảnh báo trùng lịch) rồi bạn bấm **Thêm** (có Hoàn tác). AI còn **sửa / dời / xóa** sự kiện có sẵn (kể cả lịch lặp: chỉ buổi này, từ buổi này trở đi, hoặc cả chuỗi), ví dụ `dời họp nhóm mai sang 5 giờ chiều`, `xóa buổi học hóa thứ 4 này`, `từ tuần sau học hóa dời sang thứ 5`. Xem trước hiện rõ Trước → Sau trước khi áp dụng; chỉ tìm được sự kiện trong khoảng 7 ngày trước đến 21 ngày sau.
 
 ## Cách chạy
 - Cách 1: mở trực tiếp `index.html` bằng trình duyệt.

@@ -69,34 +69,73 @@
     showPanel(box);
   }
 
+  function whenText(o, withRec) {
+    let t = fmtDate(o.date) + " · " + o.start + "–" + o.end;
+    const rl = withRec ? recurrenceLabel(o.recurrence) : "";
+    return rl ? t + " · " + rl : t;
+  }
+  const SCOPE_LABEL = { occurrence: "chỉ buổi này", following: "từ buổi này trở đi", series: "cả chuỗi lặp" };
+
+  function conflictLine(conf) {
+    if (!conf || !conf.length) return null;
+    return el("div", "ai-event-conflict", "⚠ trùng: " + conf.map(function (c) { return c.title + " (" + fmtDate(c.date) + ")"; }).join(", "));
+  }
+
+  function row(kind, color) {
+    const li = el("li", "ai-event ai-event-" + kind);
+    const dot = el("span", "cat-dot");
+    dot.style.setProperty("--cat", color);
+    li.appendChild(dot);
+    const main = el("div", "ai-event-main");
+    li.appendChild(main);
+    return { li: li, main: main };
+  }
+
   function renderPreview(result) {
     pending = result;
     const box = el("div", "ai-preview");
     if (result.reply) box.appendChild(el("div", "ai-note", "✦ " + result.reply));
     const list = el("ul", "ai-events");
+
     result.events.forEach(function (ev, i) {
-      const li = el("li", "ai-event");
-      const dot = el("span", "cat-dot");
-      dot.style.setProperty("--cat", catColor(ev.categoryId));
-      li.appendChild(dot);
-      const main = el("div", "ai-event-main");
-      main.appendChild(el("div", "ai-event-title", ev.title));
-      let when = fmtDate(ev.date) + " · " + ev.start + "–" + ev.end;
-      const rl = recurrenceLabel(ev.recurrence);
-      if (rl) when += " · " + rl;
-      main.appendChild(el("div", "ai-event-when", when));
-      const conf = result.conflicts && result.conflicts[i];
-      if (conf && conf.length) {
-        const txt = "⚠ trùng: " + conf.map(function (c) { return c.title + " (" + fmtDate(c.date) + ")"; }).join(", ");
-        main.appendChild(el("div", "ai-event-conflict", txt));
-      }
-      li.appendChild(main);
-      list.appendChild(li);
+      const r = row("new", catColor(ev.categoryId));
+      r.main.appendChild(el("div", "ai-event-title", "＋ " + ev.title));
+      r.main.appendChild(el("div", "ai-event-when", whenText(ev, true)));
+      const cl = conflictLine(result.conflicts && result.conflicts[i]);
+      if (cl) r.main.appendChild(cl);
+      list.appendChild(r.li);
     });
+
+    result.updates.forEach(function (op, i) {
+      const r = row("edit", catColor(op.after.categoryId));
+      const newTitle = op.after.title !== op.before.title;
+      r.main.appendChild(el("div", "ai-event-title", "✎ " + (newTitle ? op.before.title + " → " + op.after.title : op.after.title)));
+      r.main.appendChild(el("div", "ai-event-when ai-before", "Trước: " + whenText(op.before, false)));
+      let after = "Sau: " + whenText(op.after, false);
+      const rl = recurrenceLabel(op.recurrence);
+      if (rl) after += " · " + rl;
+      r.main.appendChild(el("div", "ai-event-when", after));
+      if (op.recurring) r.main.appendChild(el("div", "ai-scope", "Áp dụng: " + SCOPE_LABEL[op.scope]));
+      const cl = conflictLine(result.updateConflicts && result.updateConflicts[i]);
+      if (cl) r.main.appendChild(cl);
+      list.appendChild(r.li);
+    });
+
+    result.deletes.forEach(function (op) {
+      const r = row("del", catColor(op.before.categoryId));
+      r.main.appendChild(el("div", "ai-event-title", "🗑 " + op.title));
+      r.main.appendChild(el("div", "ai-event-when", whenText(op.before, false)));
+      if (op.recurring) r.main.appendChild(el("div", "ai-scope", "Xóa: " + SCOPE_LABEL[op.scope]));
+      list.appendChild(r.li);
+    });
+
     box.appendChild(list);
-    if (result.dropped > 0) box.appendChild(el("div", "ai-note ai-note-warn", "Bỏ qua " + result.dropped + " mục AI trả về không hợp lệ."));
+    if (result.dropped > 0) box.appendChild(el("div", "ai-note ai-note-warn", "Bỏ qua " + result.dropped + " mục AI trả về không hợp lệ hoặc không khớp sự kiện nào."));
     const actions = el("div", "ai-actions");
-    const ok = el("button", "btn btn-primary", "Thêm " + result.events.length + " sự kiện");
+    const label = (result.updates.length === 0 && result.deletes.length === 0)
+      ? "Thêm " + result.events.length + " sự kiện"
+      : "Áp dụng " + result.total + " thay đổi";
+    const ok = el("button", "btn btn-primary" + (result.deletes.length ? " btn-danger-hint" : ""), label);
     ok.type = "button";
     ok.addEventListener("click", apply);
     const no = el("button", "btn", "Hủy");
@@ -196,8 +235,8 @@
       history.push({ role: "assistant", content: result.assistantRaw });
       history = history.slice(-8);
       input.value = "";
-      if (result.events.length === 0) {
-        renderMessage(result.reply || "Mình chưa hiểu bạn muốn xếp gì. Thử nói rõ ngày và giờ nhé.", "info");
+      if (result.total === 0) {
+        renderMessage(result.reply || (result.dropped > 0 ? "Mình không tìm thấy sự kiện nào khớp để sửa/xóa. Thử nói rõ tên và ngày." : "Mình chưa hiểu bạn muốn xếp gì. Thử nói rõ ngày và giờ nhé."), "info");
       } else {
         renderPreview(result);
       }
@@ -210,30 +249,36 @@
     }
   }
 
+  function summary(o) {
+    const parts = [];
+    if (o.created) parts.push("thêm " + o.created);
+    if (o.updated) parts.push("sửa " + o.updated);
+    if (o.deleted) parts.push("xóa " + o.deleted);
+    return parts.join(", ");
+  }
+
   function apply() {
     if (!pending) return;
-    const created = [];
-    pending.events.forEach(function (ev) {
-      const c = Cal.store.createEvent(ev);
-      if (c) created.push(c);
-    });
-    const total = pending.events.length;
-    const firstDate = pending.events[0].date;
+    const total = pending.total;
+    const out = Cal.ai.applyOps(pending);
     history = [];
     hidePanel();
-    if (created.length === 0) {
+    const done = out.created + out.updated + out.deleted;
+    if (done === 0) {
       const quota = Cal.store.lastSaveReason() === "quota";
-      Cal.toast.show(quota ? "Không lưu được: bộ nhớ trình duyệt đã đầy." : "Không thêm được sự kiện nào.", { type: "error" });
+      Cal.toast.show(quota ? "Không lưu được: bộ nhớ trình duyệt đã đầy." : "Không áp dụng được thay đổi nào.", { type: "error" });
       return;
     }
-    if (hooks.onNavigate) hooks.onNavigate(firstDate);
-    const msg = created.length === total ? "Đã thêm " + total + " sự kiện" : "Đã thêm " + created.length + "/" + total + " sự kiện";
-    Cal.toast.show(msg, {
-      type: created.length === total ? "success" : "error",
-      actionLabel: "Hoàn tác",
-      timeout: 12000,
-      onAction: function () { created.forEach(function (c) { Cal.store.deleteEvent(c.id); }); }
-    });
+    if (hooks.onNavigate && out.firstDate) hooks.onNavigate(out.firstDate);
+    const opts = { type: out.failed ? "error" : "success", timeout: 12000 };
+    if (out.backupKey) {
+      opts.actionLabel = "Hoàn tác";
+      opts.onAction = function () {
+        if (!Cal.store.restoreBackup(out.backupKey)) Cal.toast.show("Không hoàn tác được.", { type: "error" });
+      };
+    }
+    const msg = "Đã " + summary(out) + (out.failed ? " (" + out.failed + "/" + total + " lỗi)" : "");
+    Cal.toast.show(msg, opts);
     input.focus();
   }
 

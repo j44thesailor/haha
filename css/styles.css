@@ -546,3 +546,9 @@ html, body { margin: 0; padding: 0; height: 100%; overflow-x: hidden; font-famil
   .account-btn-user { padding: 6px; }
   #btn-signout { min-height: 44px; }
 }
+
+/* AI: sửa/xóa sự kiện có sẵn */
+.ai-event-del .ai-event-title { text-decoration: line-through; text-decoration-color: #ff6b6b; }
+.ai-before { text-decoration: line-through; opacity: .7; }
+.ai-scope { font-size: 11px; letter-spacing: .04em; color: var(--accent); }
+.btn-danger-hint { background: #c0455a; border-color: #c0455a; }

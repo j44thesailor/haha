@@ -3118,6 +3118,185 @@ test("AI: sự kiện do AI tạo qua createEvent cũng được đồng bộ nh
   assert(backend.writes[0].payload.events.some(function (e) { return e.title === "Họp do AI xếp"; }), "có trong payload");
 });
 
+
+// ==================== AI: sửa / dời / xóa sự kiện có sẵn ====================
+function refFor(ctx, title, date) {
+  const lines = ctx.prompt.split("\n");
+  const key = Object.keys(ctx.refs).filter(function (k) {
+    return ctx.refs[k].date === date && lines.some(function (l) { return l.indexOf(k + " | ") === 0 && l.indexOf(title) !== -1; });
+  })[0];
+  if (!key) throw new Error("không có ref cho " + title + " " + date);
+  return key;
+}
+function seedOps(Cal) {
+  Cal.store.createEvent({ title: "Họp nhóm", date: "2026-12-07", start: "15:00", end: "16:00", categoryId: "work" });
+  Cal.store.createEvent({ title: "Học Hóa", date: "2026-12-02", start: "16:00", end: "17:30", categoryId: "study", recurrence: { freq: "weekly", interval: 1, byWeekdays: [3] } });
+}
+function evByTitle(Cal, title) { return Cal.store.allEvents().filter(function (e) { return e.title === title; }); }
+function runOps(Cal, build) {
+  const ctx = Cal.ai.buildContext(NOW);
+  const res = Cal.ai.normalizeResponse(JSON.stringify(build(function (t, d) { return refFor(ctx, t, d); })), ctx.refs);
+  return { res: res, out: Cal.ai.applyOps(res) };
+}
+function occDates(Cal, a, b, title) { return Cal.store.eventsInRange(a, b).filter(function (o) { return !title || o.title === title; }).map(function (o) { return o.date + " " + o.start + " " + o.title; }); }
+
+test("AI ops: prompt đánh số #N cho từng lần xuất hiện, đánh dấu lịch lặp, refs trỏ đúng id+ngày", function () {
+  const { Cal } = fresh(EMPTY);
+  seedOps(Cal);
+  const ctx = Cal.ai.buildContext(NOW);
+  const hop = evByTitle(Cal, "Họp nhóm")[0];
+  const k = refFor(ctx, "Họp nhóm", "2026-12-07");
+  assertEqual(ctx.refs[k].id, hop.id, "id");
+  assert(ctx.prompt.indexOf("Học Hóa | ↻ recurring") !== -1, "đánh dấu lặp");
+  assert(ctx.prompt.indexOf("2026-12-02 16:00-17:30") !== -1, "có cả buổi trong 7 ngày qua");
+  assert(ctx.prompt.indexOf('"updates"') !== -1 && ctx.prompt.indexOf('"deletes"') !== -1, "schema");
+});
+
+test("AI ops: update sự kiện đơn — đổi giờ bắt đầu giữ thời lượng; apply; hoàn tác bằng backup", function () {
+  const { Cal } = fresh(EMPTY);
+  seedOps(Cal);
+  const before = JSON.stringify(Cal.store.allEvents());
+  const r = runOps(Cal, function (ref) { return { events: [], updates: [{ ref: ref("Họp nhóm", "2026-12-07"), changes: { start: "17:00" } }] }; });
+  assertEqual(r.res.updates.length, 1, "1 update");
+  assertEqual(r.res.updates[0].after.start + "-" + r.res.updates[0].after.end, "17:00-18:00", "giữ 60'");
+  assertEqual(r.out.updated, 1, "updated");
+  const e = evByTitle(Cal, "Họp nhóm")[0];
+  assertEqual(e.start + "-" + e.end, "17:00-18:00", "đã lưu");
+  assert(r.out.backupKey, "có backupKey");
+  assert(Cal.store.restoreBackup(r.out.backupKey), "restore ok");
+  assertEqual(JSON.stringify(Cal.store.allEvents()), before, "về đúng như trước");
+});
+
+test("AI ops: ref lạ / thiếu changes / không đổi gì / không có refs -> bị loại; ref dạng '3' hoặc '#3' đều nhận", function () {
+  const { Cal } = fresh(EMPTY);
+  seedOps(Cal);
+  const ctx = Cal.ai.buildContext(NOW);
+  const k = refFor(ctx, "Họp nhóm", "2026-12-07");
+  const num = k.replace("#", "");
+  const r = Cal.ai.normalizeResponse(JSON.stringify({ updates: [
+    { ref: "#999", changes: { start: "10:00" } },
+    { ref: "__proto__", changes: { start: "10:00" } },
+    { ref: k },
+    { ref: k, changes: { title: "Họp nhóm" } },
+    { ref: num, changes: { title: "Họp tổng kết" } }
+  ], deletes: [{ ref: "#999" }] }), ctx.refs);
+  assertEqual(r.updates.length, 1, "chỉ 1 hợp lệ");
+  assertEqual(r.updates[0].after.title, "Họp tổng kết", "ref số");
+  assertEqual(r.dropped, 5, "bỏ 5");
+  const none = Cal.ai.normalizeResponse(JSON.stringify({ updates: [{ ref: k, changes: { title: "x" } }], deletes: [{ ref: k }] }));
+  assertEqual(none.total, 0, "không có refs");
+  assertEqual(none.dropped, 2, "đếm dropped");
+});
+
+test("AI ops: delete sự kiện đơn", function () {
+  const { Cal } = fresh(EMPTY);
+  seedOps(Cal);
+  const r = runOps(Cal, function (ref) { return { deletes: [{ ref: ref("Họp nhóm", "2026-12-07") }] }; });
+  assertEqual(r.out.deleted, 1, "deleted");
+  assertEqual(evByTitle(Cal, "Họp nhóm").length, 0, "đã xóa");
+  assertEqual(evByTitle(Cal, "Học Hóa").length, 1, "không đụng sự kiện khác");
+});
+
+test("AI ops: lịch lặp — mặc định scope 'occurrence'; dời 1 buổi = loại trừ buổi đó + tạo sự kiện lẻ", function () {
+  const { Cal } = fresh(EMPTY);
+  seedOps(Cal);
+  const r = runOps(Cal, function (ref) { return { updates: [{ ref: ref("Học Hóa", "2026-12-09"), changes: { date: "2026-12-10", start: "18:00" } }] }; });
+  assertEqual(r.res.updates[0].scope, "occurrence", "scope mặc định");
+  assertEqual(r.res.updates[0].after.end, "19:30", "giữ 90'");
+  assertEqual(occDates(Cal, "2026-12-08", "2026-12-17").join(" | "), "2026-12-10 18:00 Học Hóa | 2026-12-16 16:00 Học Hóa", "buổi 9/12 đã dời sang 10/12, 16/12 giữ nguyên");
+  assertEqual(evByTitle(Cal, "Học Hóa").length, 2, "chuỗi gốc + 1 sự kiện lẻ");
+});
+
+test("AI ops: 'following' đổi thứ — chuỗi cũ kết thúc trước buổi đó, chuỗi mới chạy từ ngày mới", function () {
+  const { Cal } = fresh(EMPTY);
+  seedOps(Cal);
+  const r = runOps(Cal, function (ref) { return { updates: [{ ref: ref("Học Hóa", "2026-12-16"), scope: "following", changes: { date: "2026-12-17", recurrence: { freq: "weekly", interval: 1, byWeekdays: [4] } } }] }; });
+  assertEqual(r.out.updated, 1, "updated");
+  assertEqual(occDates(Cal, "2026-12-01", "2026-12-31", "Học Hóa").join(" | "),
+    "2026-12-02 16:00 Học Hóa | 2026-12-09 16:00 Học Hóa | 2026-12-17 16:00 Học Hóa | 2026-12-24 16:00 Học Hóa | 2026-12-31 16:00 Học Hóa", "lịch sử giữ nguyên, tương lai chuyển sang thứ 5");
+  const old = evByTitle(Cal, "Học Hóa").filter(function (e) { return e.date === "2026-12-02"; })[0];
+  assertEqual(old.recurrence.until, "2026-12-15", "until = hôm trước");
+});
+
+test("AI ops: 'following' từ buổi đầu = sửa cả chuỗi tại chỗ (không tách)", function () {
+  const { Cal } = fresh(EMPTY);
+  seedOps(Cal);
+  runOps(Cal, function (ref) { return { updates: [{ ref: ref("Học Hóa", "2026-12-02"), scope: "following", changes: { start: "17:00" } }] }; });
+  assertEqual(evByTitle(Cal, "Học Hóa").length, 1, "vẫn 1 chuỗi");
+  assertEqual(occDates(Cal, "2026-12-01", "2026-12-16", "Học Hóa").join(" | "), "2026-12-02 17:00 Học Hóa | 2026-12-09 17:00 Học Hóa | 2026-12-16 17:00 Học Hóa", "đổi giờ toàn bộ");
+});
+
+test("AI ops: 'series' trên chuỗi lặp đổi title/giờ nhưng BỎ QUA đổi ngày", function () {
+  const { Cal } = fresh(EMPTY);
+  seedOps(Cal);
+  runOps(Cal, function (ref) { return { updates: [{ ref: ref("Học Hóa", "2026-12-09"), scope: "series", changes: { title: "Hóa vô cơ", date: "2026-12-20", start: "15:00" } }] }; });
+  const e = evByTitle(Cal, "Hóa vô cơ")[0];
+  assertEqual(e.date, "2026-12-02", "ngày gốc giữ nguyên");
+  assertEqual(e.start + "-" + e.end, "15:00-16:30", "giờ đổi");
+  assertEqual(e.recurrence.byWeekdays.join(","), "3", "vẫn lặp thứ 4");
+});
+
+test("AI ops: delete lịch lặp theo occurrence / following / series", function () {
+  const { Cal } = fresh(EMPTY);
+  seedOps(Cal);
+  runOps(Cal, function (ref) { return { deletes: [{ ref: ref("Học Hóa", "2026-12-09"), scope: "occurrence" }] }; });
+  assertEqual(occDates(Cal, "2026-12-08", "2026-12-17").join(" | "), "2026-12-16 16:00 Học Hóa", "mất đúng buổi 9/12");
+  runOps(Cal, function (ref) { return { deletes: [{ ref: ref("Học Hóa", "2026-12-16"), scope: "following" }] }; });
+  assertEqual(occDates(Cal, "2026-12-01", "2026-12-31", "Học Hóa").join(" | "), "2026-12-02 16:00 Học Hóa", "chỉ còn buổi trước 16/12");
+  runOps(Cal, function (ref) { return { deletes: [{ ref: ref("Học Hóa", "2026-12-02"), scope: "series" }] }; });
+  assertEqual(evByTitle(Cal, "Học Hóa").length, 0, "xóa cả chuỗi");
+});
+
+test("AI ops: 'following' xóa từ buổi đầu tiên = xóa cả chuỗi", function () {
+  const { Cal } = fresh(EMPTY);
+  seedOps(Cal);
+  runOps(Cal, function (ref) { return { deletes: [{ ref: ref("Học Hóa", "2026-12-02"), scope: "following" }] }; });
+  assertEqual(evByTitle(Cal, "Học Hóa").length, 0, "đã xóa");
+});
+
+test("AI ops: sự kiện đơn thêm lặp qua changes.recurrence; scope tự ép về 'series' cho sự kiện không lặp", function () {
+  const { Cal } = fresh(EMPTY);
+  seedOps(Cal);
+  const r = runOps(Cal, function (ref) { return { updates: [{ ref: ref("Họp nhóm", "2026-12-07"), scope: "occurrence", changes: { recurrence: { freq: "weekly", byWeekdays: [1] } } }] }; });
+  assertEqual(r.res.updates[0].scope, "series", "ép scope");
+  assertEqual(evByTitle(Cal, "Họp nhóm")[0].recurrence.freq, "weekly", "đã lặp");
+});
+
+test("AI ops: apply an toàn khi sự kiện đã biến mất giữa lúc xem trước và xác nhận (failed, phần còn lại vẫn chạy)", function () {
+  const { Cal } = fresh(EMPTY);
+  seedOps(Cal);
+  const ctx = Cal.ai.buildContext(NOW);
+  const res = Cal.ai.normalizeResponse(JSON.stringify({
+    events: [{ title: "Mới", date: "2026-12-08", start: "09:00", end: "10:00", categoryId: "work" }],
+    deletes: [{ ref: refFor(ctx, "Họp nhóm", "2026-12-07") }, { ref: refFor(ctx, "Học Hóa", "2026-12-09"), scope: "series" }]
+  }), ctx.refs);
+  Cal.store.deleteEvent(evByTitle(Cal, "Họp nhóm")[0].id); // thay đổi từ nơi khác (vd đồng bộ)
+  const out = Cal.ai.applyOps(res);
+  assertEqual(out.created, 1, "created");
+  assertEqual(out.deleted, 1, "deleted");
+  assertEqual(out.failed, 1, "failed");
+});
+
+test("AI ops: plan() end-to-end — gửi refs trong prompt, trả updates/deletes, conflicts bỏ qua chính nó", function () {
+  const { Cal, sandbox } = fresh(EMPTY);
+  seedOps(Cal);
+  Cal.store.createEvent({ title: "Gym", date: "2026-12-08", start: "10:00", end: "11:00", categoryId: "personal" });
+  const ctx = Cal.ai.buildContext(NOW);
+  const spy = {};
+  function reply(obj) { sandbox.fetch = mkFetch(200, llm(obj), spy); }
+  reply({ reply: "Dời họp sang sáng thứ 3", updates: [{ ref: refFor(ctx, "Họp nhóm", "2026-12-07"), changes: { date: "2026-12-08", start: "10:30" } }] });
+  return Cal.ai.plan("dời họp nhóm sang 10 rưỡi sáng mai", [], NOW, GOOD_SETTINGS).then(function (r) {
+    assert(spy.body.messages[0].content.indexOf(refFor(ctx, "Họp nhóm", "2026-12-07") + " | 2026-12-07 15:00-16:00 | Họp nhóm") !== -1, "prompt có ref");
+    assertEqual(r.updates.length, 1, "1 update");
+    assertEqual(r.total, 1, "total");
+    assertEqual(r.updateConflicts[0].length, 1, "trùng Gym");
+    assertEqual(r.updateConflicts[0][0].title, "Gym", "tên");
+    reply({ updates: [{ ref: refFor(ctx, "Họp nhóm", "2026-12-07"), changes: { start: "15:30" } }] });
+    return Cal.ai.plan("lùi họp 30 phút", [], NOW, GOOD_SETTINGS);
+  }).then(function (r) {
+    assertEqual(r.updateConflicts[0].length, 0, "không tự trùng với bản gốc của chính nó");
+  });
+});
 Promise.all(pendingAsync).then(function () {
 let pass = 0, fail = 0, knownFail = 0, knownPass = 0;
 for (const r of results) {
