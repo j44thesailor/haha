@@ -9,6 +9,8 @@
     sidebarCollapsed: false
   };
 
+  let updateHeaderAria = null; // gán trong init() (cần các phần tử header); renderAll gọi lại mỗi lần render
+
   function syncFromStore() {
     const s = Cal.store.getSettings();
     state.hiddenCategories = s.hiddenCategories.slice();
@@ -126,8 +128,8 @@
       btnNew.setAttribute("aria-disabled", String(Cal.store.isReadOnly()));
     }
 
-    // Update header aria attributes
-    updateHeaderAria();
+    // Update header aria attributes (hàm được gán trong init)
+    if (updateHeaderAria) updateHeaderAria();
 
     // Announce view change via aria-live region
     const liveRegion = document.getElementById("aria-live-announcer");
@@ -194,7 +196,7 @@
     const btnNext = document.getElementById("btn-next");
     const viewSwitchButtons = document.querySelectorAll(".view-switch button");
 
-    function updateHeaderAria() {
+    updateHeaderAria = function () {
       // Update prev/next aria-label based on current view
       const viewLabels = {
         month: { prev: "Tháng trước", next: "Tháng sau" },
@@ -211,7 +213,7 @@
       // Update sidebar toggle aria-expanded
       const isCollapsed = state.sidebarCollapsed || (narrowMedia.matches && sidebarEl.classList.contains("open"));
       btnSidebar.setAttribute("aria-expanded", isCollapsed ? "true" : "false");
-    }
+    };
     updateHeaderAria();
 
     document.querySelectorAll(".view-switch button").forEach(function (b) {
@@ -313,6 +315,14 @@
     Cal.store.subscribe(function () { syncFromStore(); renderAll(); });
 
     Cal.interactions.init();
+    if (Cal.aiUI) {
+      Cal.aiUI.init({
+        onNavigate: function (iso) {
+          const d = Cal.date.parseISODate(iso);
+          if (d) { state.currentDate = d; renderAll(); }
+        }
+      });
+    }
 
     const bannerMsg = Cal.store.getBanner();
     if (bannerMsg !== null) {

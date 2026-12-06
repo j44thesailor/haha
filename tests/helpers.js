@@ -245,7 +245,8 @@ function fresh(seed) {
     requestAnimationFrame: window.requestAnimationFrame,
     cancelAnimationFrame: window.cancelAnimationFrame,
     setTimeout: setTimeout,
-    clearTimeout: clearTimeout
+    clearTimeout: clearTimeout,
+    AbortController: AbortController
   });
   vm.createContext(sandbox);
 
@@ -256,6 +257,7 @@ function fresh(seed) {
   const interactionsCode = fs.readFileSync(path.join(__dirname, "..", "js", "interactions.js"), "utf8");
   const toastCode = fs.readFileSync(path.join(__dirname, "..", "js", "toast.js"), "utf8");
   const pickersCode = fs.readFileSync(path.join(__dirname, "..", "js", "pickers.js"), "utf8");
+  const aiCode = fs.readFileSync(path.join(__dirname, "..", "js", "ai.js"), "utf8");
   vm.runInContext(dateCode, sandbox);
   vm.runInContext(storeCode, sandbox);
   vm.runInContext(viewsCode, sandbox);
@@ -263,6 +265,7 @@ function fresh(seed) {
   vm.runInContext(interactionsCode, sandbox);
   vm.runInContext(toastCode, sandbox);
   vm.runInContext(pickersCode, sandbox);
+  vm.runInContext(aiCode, sandbox);
 
   return { sandbox: sandbox, data: data, localStorage: localStorage, Cal: sandbox.window.Cal, document: doc };
 }

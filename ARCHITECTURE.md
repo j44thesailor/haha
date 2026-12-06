@@ -8,12 +8,24 @@
 - `js/modal.js` — modal UI. Depends on `Cal.store`, `Cal.date`, `Cal.toast`. Exposes `Cal.modal` (incl. openImport).
 - `js/pickers.js` — custom form controls (date, time, select). Depends on `Cal.date`. Exposes `Cal.pickers`.
 - `js/interactions.js` — pointer drag logic for create/move/resize. Depends on `Cal.date`, `Cal.views.HOUR_HEIGHT`, `Cal.store.CATEGORIES`, `Cal.modal`. Exposes `Cal.interactions`.
+- `js/ai.js` — trợ lý AI (logic, không DOM): dựng prompt, gọi LLM (OpenAI-compatible `POST {baseUrl}/chat/completions`), parse + validate JSON, phát hiện trùng lịch. Depends on `Cal.date`, `Cal.store`. Exposes `Cal.ai`.
+- `js/ai-ui.js` — ô chat `#ai-form`, bảng xem trước/xác nhận `#ai-panel`, form cài đặt API key. Depends on `Cal.ai`, `Cal.store`, `Cal.date`, `Cal.toast`. Exposes `Cal.aiUI` (`init({onNavigate})`).
 - `js/app.js` — UI state, listeners, wiring. Depends on all above.
 
-Dependency direction: date ← store ← views/modal/pickers ← interactions ← app.
+Dependency direction: date ← store ← views/modal/pickers ← interactions ← ai ← ai-ui ← app.
 
 ## Data flow
 action (user) → Cal.store mutation → save() → notify() → subscribers (app renderAll) → views render into DOM.
+
+## Trợ lý AI xếp lịch (nhắn tiếng người → sự kiện)
+- Flow: nhập vào `#ai-input` → `Cal.ai.plan(text, history, now, settings)` → `chat()` gọi LLM → `normalizeResponse()` → `findConflicts()` → `ai-ui` hiện **xem trước** (kèm cảnh báo trùng + câu giả định của AI) → người dùng bấm "Thêm N sự kiện" → `Cal.store.createEvent` từng sự kiện → toast "Hoàn tác" (xóa các id vừa tạo). AI KHÔNG bao giờ ghi thẳng vào store.
+- Prompt (`buildSystemPrompt(now)`): giờ hiện tại, **bảng 15 ngày tới** (ngày ↔ thứ ↔ weekday JS) để AI không tự tính thứ, lịch hiện có 21 ngày tới (gộp 1 dòng/sự kiện, tối đa 80) để né trùng và tự chọn khung giờ trống khi người dùng không nói giờ, quy ước giờ Việt ("4 giờ" = 16:00), "mai/mốt/thứ N", lặp "mỗi thứ N" → `recurrence.weekly + byWeekdays`.
+- Đầu ra bắt buộc: `{"reply": string, "events": [{title,date,start,end,categoryId,description,recurrence}]}`. `events: []` + `reply` = câu hỏi làm rõ (giữ `history` tối đa 6 tin để trả lời tiếp).
+- Validate phía client (`normalizeEvent`): bỏ event hỏng, `end` thiếu/≤`start` → +60', category lạ → `personal`, weekly: `date` dời tới thứ khớp `byWeekdays`, `until` < `date` bị bỏ, tối đa 30 event/lần, rồi qua `store.validateEvent`. Tiêu đề chỉ render bằng `textContent`.
+- Cài đặt AI (provider/baseUrl/model/apiKey) lưu ở key riêng `calendar.v1.ai` qua `Cal.store.getAISettings/setAISettings` — KHÔNG nằm trong `state`, không bị export/import/replace đụng tới. Preset: Gemini (`.../v1beta/openai`, model `gemini-flash-latest`), OpenRouter (`openrouter/free`), tùy chỉnh. Key nằm trong localStorage của trình duyệt (app không có backend).
+- `Cal.store.expandEventInRange` được export để kiểm tra trùng với chuỗi lặp (56 ngày đầu).
+- Lỗi được phân loại qua `err.code`: `no_key`, `no_config`, `auth`, `rate`, `model`, `http`, `network`, `timeout`, `empty`, `bad_format`.
+- DOM: `#ai-dock` (giữa `#view-container` và `#status-bar`) chứa `#ai-panel` + `#ai-form`. Toast đặt `bottom: 110px` để không che ô chat.
 
 ## Chuyển tháng (view Tháng & mini-calendar)
 - `app.js monthStepDate(from, delta)`: `addMonths` rồi đặt `currentDate` về **ngày 1** của tháng đích (hoặc về **hôm nay** nếu tháng đích là tháng hiện tại) → tránh trôi ngày 31/1 → 28/2 → 28/3. Dùng cho `stepView` (view Tháng) và nút ‹ › của mini-calendar.
@@ -60,6 +72,7 @@ Migration: when schemaVersion increases, add a migrate() branch in store.js that
 - `.tg-body` là vùng cuộn duy nhất (`flex-direction: column`, `overflow: auto`, `scrollbar-gutter: stable`).
 - `.tg-header` nằm bên trong `.tg-body` (`position: sticky; top: 0`) → header ngày thẳng hàng tuyệt đối với cột khi cuộn dọc/ngang.
 - `.tg-grid` chứa `.tg-timecol` + các `.tg-daycol`; mỗi cột có chiều cao cố định `24 * HOUR_HEIGHT` (1152px) nên click/kéo nhận đúng mọi giờ 00:00–23:59; đường kẻ dọc chạy hết 24 giờ.
+- `app.js`: `updateHeaderAria` là biến cấp module, được gán trong `init()`; `renderAll` chỉ gọi khi đã gán (trước đây gọi hàm chỉ tồn tại trong `init` → ReferenceError mỗi lần render).
 - `app.js renderAll`: lưu `.tg-body.scrollTop` trước khi render và khôi phục sau (chỉ Tuần/Ngày); `scrollTo8()` chỉ chạy khi mở app lần đầu và khi đổi từ view khác sang Tuần/Ngày.
 - Mini-calendar: `renderMiniCal` nhận `events` và hiện chấm (`.mini-dot`) dưới ngày có sự kiện (theo `hiddenCategories`); `app.js` tự gọi `Cal.store.eventsInRange` cho đúng 42 ô của mini-calendar rồi truyền vào (render vẫn thuần).
 - `setInterval` 60s: chỉ cập nhật `top` của `.tg-nowline`; phát hiện qua nửa đêm (`toISODate` đổi) thì `renderAll()` 1 lần để cập nhật "hôm nay" ở mọi view.

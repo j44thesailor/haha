@@ -11,6 +11,7 @@
     { id: "study", name: "Học tập", color: "#ffb86b" }
   ];
 
+  const AI_STORAGE_KEY = "calendar.v1.ai";
   const BACKUP_PREFIX = "calendar.v1.backup.";
 let readOnly = false;
 let saveError = false;
@@ -382,6 +383,27 @@ function restoreState(snap) { state = snap; }
   }
   function getSettings() { return state.settings; }
 
+  // Cài đặt AI (API key...) lưu RIÊNG khỏi state: không bị xuất JSON, không bị import ghi đè.
+  function defaultAISettings() { return { provider: "gemini", baseUrl: "", model: "", apiKey: "" }; }
+  function getAISettings() {
+    const out = defaultAISettings();
+    try {
+      const raw = localStorage.getItem(AI_STORAGE_KEY);
+      if (!raw) return out;
+      const p = JSON.parse(raw);
+      if (p && typeof p === "object") {
+        ["provider", "baseUrl", "model", "apiKey"].forEach(function (k) { if (typeof p[k] === "string") out[k] = p[k]; });
+      }
+    } catch (e) {}
+    return out;
+  }
+  function setAISettings(partial) {
+    const next = Object.assign(getAISettings(), partial || {});
+    const clean = {};
+    ["provider", "baseUrl", "model", "apiKey"].forEach(function (k) { clean[k] = String(next[k] == null ? "" : next[k]).trim(); });
+    try { localStorage.setItem(AI_STORAGE_KEY, JSON.stringify(clean)); return true; } catch (e) { return false; }
+  }
+
   function subscribe(fn) {
     if (typeof fn === "function") subscribers.push(fn);
     return function unsubscribe() {
@@ -462,6 +484,9 @@ function restoreState(snap) { state = snap; }
     allEvents: allEvents,
     eventsForDate: eventsForDate,
     eventsInRange: eventsInRange,
+    expandEventInRange: expandEventInRange,
+    getAISettings: getAISettings,
+    setAISettings: setAISettings,
     createEvent: createEvent,
     updateEvent: updateEvent,
     deleteEvent: deleteEvent,

@@ -9,12 +9,19 @@ Dữ liệu lưu trong `localStorage` của trình duyệt. Giao diện tiếng 
 - Sự kiện lặp lại: hằng ngày / hằng tuần (chọn thứ) / hằng tháng, có thể đặt ngày kết thúc hoặc loại trừ từng ngày.
 - Lọc theo danh mục (Công việc, Cá nhân, Học tập); xuất/nhập JSON.
 - Nhớ view đang xem; mở app luôn ở hôm nay.
+- **Trợ lý AI**: nhắn tiếng người vào ô chat dưới lịch, ví dụ `mai 4 giờ làm báo cáo, mỗi thứ 4 4 giờ học Hóa vô cơ`. AI hiểu ngày/giờ/lặp, tự chọn giờ trống nếu bạn không nói giờ, hiện bản xem trước (cảnh báo trùng lịch) rồi bạn bấm **Thêm** (có Hoàn tác).
 
 ## Cách chạy
 - Cách 1: mở trực tiếp `index.html` bằng trình duyệt.
 - Cách 2 (khuyến nghị nếu trình duyệt chặn localStorage khi mở file): dùng static server, ví dụ:
   - `python -m http.server 8000` rồi mở `http://localhost:8000`.
   - Hoặc `npx serve .` (cần Node).
+
+## Dùng trợ lý AI
+1. Bấm ⚙ cạnh ô chat, chọn nhà cung cấp (Google Gemini / OpenRouter / tùy chỉnh OpenAI-compatible), dán API key, Lưu. Tên model sửa được nếu nhà cung cấp đổi.
+2. Gõ yêu cầu, Enter. Nếu AI hỏi lại (thiếu ngày...), cứ trả lời tiếp trong cùng ô.
+3. Key chỉ lưu trong trình duyệt này, không có trong file Xuất JSON. App không có backend nên key nằm phía client: dùng key cá nhân/free.
+4. Cần mạng; khi trình duyệt chặn (CORS) hoặc hết quota, app báo lỗi rõ ràng và dữ liệu lịch không bị đụng tới.
 
 ## Cấu trúc thư mục
 ```
@@ -27,6 +34,8 @@ js/toast.js           # thông báo
 js/modal.js           # hộp thoại tạo/sửa/xem
 js/pickers.js         # ô chọn ngày/giờ/danh mục
 js/interactions.js    # kéo tạo/di chuyển/resize
+js/ai.js              # trợ lý AI: prompt, gọi LLM, parse/validate, phát hiện trùng (Cal.ai)
+js/ai-ui.js           # ô chat AI, xem trước/xác nhận, cài đặt key (Cal.aiUI)
 js/app.js             # trạng thái UI, sự kiện, ghép nối
 tests/                # bộ kiểm thử (chạy bằng Node)
 ```

@@ -35,6 +35,15 @@
     <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
     <main id="main">
       <div id="view-container"></div>
+      <section id="ai-dock" aria-label="Trợ lý AI xếp lịch">
+        <div id="ai-panel" class="ai-panel hidden" aria-live="polite"></div>
+        <form id="ai-form" class="ai-form">
+          <span class="ai-spark" aria-hidden="true">✦</span>
+          <input id="ai-input" type="text" maxlength="500" autocomplete="off" placeholder="Nhắn để xếp lịch… vd: mai 4 giờ họp nhóm, mỗi thứ 4 4 giờ học Hóa vô cơ" aria-label="Nhắn tiếng người để AI xếp lịch" />
+          <button id="ai-send" class="btn btn-primary" type="submit">Gửi</button>
+          <button id="ai-settings" class="icon-btn" type="button" aria-label="Cài đặt AI" title="Cài đặt AI">⚙</button>
+        </form>
+      </section>
       <footer id="status-bar"><span id="status-left"></span><span id="status-right"></span></footer>
       <div id="aria-live-announcer" aria-live="polite" class="sr-only"></div>
     </main>
@@ -48,6 +57,8 @@
   <script defer src="js/modal.js"></script>
   <script defer src="js/interactions.js"></script>
   <script defer src="js/toast.js"></script>
+  <script defer src="js/ai.js"></script>
+  <script defer src="js/ai-ui.js"></script>
   <script defer src="js/app.js"></script>
 </body>
 </html>
