@@ -78,18 +78,22 @@ node tests/run.js
 ```
 Không cần npm. Bộ chạy test tự dựng môi trường giả (localStorage, DOM tối giản) để nạp `js/date.js`, `js/store.js`, `js/sync-core.js`...; phần đồng bộ được test bằng Firestore/Auth giả (không cần mạng).
 
-## Chạy test AI với Gemini thật (tests/live-ai.js)
-`tests/live-ai.js` là script độc lập (không nằm trong `tests/run.js`), chạy các nhóm **A, C, D, E, F** của kế hoạch test AI chat đối với endpoint **Gemini thật** qua `Cal.ai.plan()` trong sandbox vm (không sửa dữ liệu lịch thật, chỉ in kết quả).
+## Chạy test AI với OpenRouter thật (tests/live-ai.js)
+`tests/live-ai.js` là script độc lập (không nằm trong `tests/run.js`), chạy các nhóm **A, C, D, E, F** của kế hoạch test AI chat đối với endpoint **OpenRouter thật** qua `Cal.ai.plan()` trong sandbox vm (không sửa dữ liệu lịch thật, chỉ in kết quả).
 
-Yêu cầu: thiết lập biến môi trường `GEMINI_API_KEY` (không được ghi vào file/log/commit).
+Yêu cầu: thiết lập biến môi trường `OPENROUTER_API_KEY` và `AI_MODEL` (không được ghi vào file/log/commit). Base URL mặc định `https://openrouter.ai/api/v1`, ghi đè qua `AI_BASE_URL`.
 
 ```
 # Windows (PowerShell)
-$env:GEMINI_API_KEY="<key_cua_ban>"; node tests/live-ai.js
+$env:OPENROUTER_API_KEY="<key_cua_ban>"; $env:AI_MODEL="<ten_model>"; node tests/live-ai.js
 
 # Linux / Mac
-export GEMINI_API_KEY="<key_cua_ban>"; node tests/live-ai.js
+export OPENROUTER_API_KEY="<key_cua_ban>"; export AI_MODEL="<ten_model>"; node tests/live-ai.js
+
+# Chạy nhóm chọn lọc (ví dụ A và D)
+node tests/live-ai.js A D
 ```
+
 
 Nếu thiếu key, script in thông báo rõ ràng và thoát. Mỗi lệnh gọi cách nhau ít nhất 4 giây; tự thử lại 1 lần khi gặp HTTP 429. In PASS/FAIL theo từng case và bảng tóm tắt cuối.
 

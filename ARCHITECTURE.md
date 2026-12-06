@@ -136,7 +136,7 @@ Migration: when schemaVersion increases, add a migrate() branch in store.js that
 - Run `node tests/run.js` (no npm, no browser). Mini runner in `tests/run.js`, helpers in `tests/helpers.js`.
 - Helpers use `vm` with a fake sandbox (window, localStorage, crypto) to load `js/date.js` and `js/store.js`.
 - Tests follow correct behavior; known-failing tests are marked in `KNOWN_FAILING`.
-- `tests/live-ai.js` là script độc lập (không nằm trong `tests/run.js`): nạp mã app trong vm sandbox, seed dữ liệu mẫu, rồi chạy các nhóm test A, C, D, E, F của kế hoạch AI chat đối với endpoint Gemini thật qua `Cal.ai.plan()`. Cần `GEMINI_API_KEY` trong env. Xem README.md chi tiết cách chạy.
+- `tests/live-ai.js` là script độc lập (không nằm trong `tests/run.js`): nạp mã app trong vm sandbox, seed dữ liệu mẫu, rồi chạy các nhóm test A, C, D, E, F của kế hoạch AI chat đối với endpoint OpenRouter thật qua `Cal.ai.plan()`. Cần `OPENROUTER_API_KEY` và `AI_MODEL` trong env. Xem README.md chi tiết cách chạy.
 
 ## Rules
 - Only store.js touches localStorage.

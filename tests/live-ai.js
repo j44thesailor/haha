@@ -1,6 +1,6 @@
 // tests/live-ai.js - Standalone script: chạy các nhóm test A, C, D, E, F của kế hoạch
-// test AI chat đối với endpoint Gemini THẰNG qua Cal.ai.plan(). Không sửa bất kỳ dữ liệu
-// lịch nào ngoài sandbox vm. Chỉ đọc key từ process.env.GEMINI_API_KEY.
+// test AI chat đối với endpoint OpenRouter THẰNG qua Cal.ai.plan(). Không sửa bất kỳ dữ liệu
+// lịch nào ngoài sandbox vm. Chỉ đọc key từ process.env.OPENROUTER_API_KEY.
 
 "use strict";
 
@@ -9,11 +9,18 @@ const path = require("path");
 const vm = require("vm");
 const crypto = require("crypto");
 
-const API_KEY = process.env.GEMINI_API_KEY;
+const API_KEY = process.env.OPENROUTER_API_KEY;
+const AI_MODEL = process.env.AI_MODEL;
+const AI_BASE_URL = process.env.AI_BASE_URL || "https://openrouter.ai/api/v1";
 if (!API_KEY) {
-  console.error("LỖI: Thiếu biến môi trường GEMINI_API_KEY.");
-  console.error("Hãy thiết lập: set GEMINI_API_KEY=<key_cua_ban> (Windows) hoặc export GEMINI_API_KEY=<key> (Linux/Mac)");
+  console.error("LỖI: Thiếu biến môi trường OPENROUTER_API_KEY.");
+  console.error("Hãy thiết lập: set OPENROUTER_API_KEY=<key_cua_ban> (Windows) hoặc export OPENROUTER_API_KEY=<key> (Linux/Mac)");
   console.error("Không ghi key vào file, log, hay commit.");
+  process.exit(1);
+}
+if (!AI_MODEL) {
+  console.error("LỖI: Thiếu biến môi trường AI_MODEL.");
+  console.error("Hãy thiết lập: set AI_MODEL=<ten_model> (Windows) hoặc export AI_MODEL=<ten_model> (Linux/Mac)");
   process.exit(1);
 }
 
@@ -156,7 +163,7 @@ const Cal = sandbox.window.Cal;
 const D = Cal.date;
 const NOW = new Date(2026, 11, 6, 14, 55); // Chủ nhật 2026-12-06 14:55 (giống tests/run.js)
 
-const GOOD_SETTINGS = { provider: "gemini", apiKey: API_KEY };
+const GOOD_SETTINGS = { provider: "openrouter", baseUrl: AI_BASE_URL, model: AI_MODEL, apiKey: API_KEY };
 
 // ---------- Helpers ----------
 function sleep(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
@@ -196,6 +203,10 @@ async function planWithRetry(text, history, retriesLeft) {
       console.log("    [HTTP 429] Đợi 5s rồi thử lại (" + retriesLeft + " lần còn lại)...");
       await sleep(5000);
       return planWithRetry(text, history, retriesLeft - 1);
+    }
+    if (e.code === "rate") {
+      console.error("ĐÃ ĐẠT GIỚI HẠN HẰNG NGÀY (daily limit). Dừng chạy.");
+      process.exit(1);
     }
     return { ok: false, error: e, text: text };
   }
@@ -620,21 +631,23 @@ async function runCase(c) {
 }
 
 async function main() {
+  const groups = process.argv.slice(2).map(function (g) { return g.toUpperCase(); });
+  const selected = groups.length ? cases.filter(function (c) { return groups.indexOf(c.group) !== -1; }) : cases;
   console.log("================================================");
-  console.log("LIVE AI TEST - Gemini endpoint thực");
+  console.log("LIVE AI TEST - OpenRouter endpoint thực");
   console.log("Ngày giả định (NOW): 2026-12-06 14:55 (Chủ nhật)");
-  console.log("Số test case: " + cases.length);
+  console.log("Số test case: " + selected.length + (groups.length ? " (nhóm: " + groups.join(", ") + ")" : ""));
   console.log("Throttle: >= 4s giữa các lệnh gọi");
   console.log("================================================");
 
-  for (var i = 0; i < cases.length; i++) {
-    await runCase(cases[i]);
+  for (var i = 0; i < selected.length; i++) {
+    await runCase(selected[i]);
   }
 
   console.log("\n================================================");
   console.log("TÓM TẮT KẾT QUẢ");
   console.log("================================================");
-  console.log("Tổng case: " + cases.length + " | PASS: " + passed + " | FAIL: " + failed);
+  console.log("Tổng case: " + selected.length + " | PASS: " + passed + " | FAIL: " + failed);
   console.log("\nChi tiết:");
   results.forEach(function (r) {
     console.log("  [" + (r.pass ? "PASS" : "FAIL") + "] " + r.group + "." + r.num + " - " + r.input);
