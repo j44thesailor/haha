@@ -90,3 +90,12 @@ Migration: when schemaVersion increases, add a migrate() branch in store.js that
 - Render functions are pure: no storage access, no side effects.
 - User text rendered via textContent only.
 - Never parse "YYYY-MM-DD" with new Date(str); use Cal.date helpers.
+
+## Responsive (màn hình hẹp ≤768px)
+- Sidebar: `#sidebar` thành `position: fixed` trượt từ trái (`transform: translateX`), có `.sidebar-backdrop` nền mờ bấm để đóng; mặc định đóng khi mở app. Mở/đóng chỉ toggle class `.open` trong DOM, KHÔNG ghi `settings.sidebarCollapsed` (không ảnh hưởng bản desktop). Chọn ngày ở mini-calendar tự đóng drawer.
+- Header: `#app-header` cho phép xuống 2 hàng; `#btn-new-event` hiển thị “+” giữ `aria-label="Tạo sự kiện"`; tiêu đề kỳ xem cắt ellipsis; nút điều hướng có vùng chạm tối thiểu 44×44px; `body` không cuộn ngang.
+- View Tuần: `.tg-daycol`/`.tg-dayhead` min-width 88px; `.tg-header` và `.tg-grid` cùng min-width `calc(60px + 7 * 88px)` để thẳng hàng khi cuộn ngang; `.tg-timecol`/`.tg-corner` `position: sticky; left: 0`; `.tg-body` cuộn ngang bên trong.
+- Ô ngày mini-calendar ≥44×44px; các nút điều hướng, nút modal, nút nav mini-calendar/picker ≥44×44px.
+- Modal: bottom sheet đáy màn hình (`left/right: 8px`, `max-height: 90dvh`), rộng tối đa 100% − 16px; popover chọn ngày/giờ căn giữa ngang, tối đa 100% − 16px.
+- Đơn vị: `#app-body` dùng `100dvh` thay `100vh`; thêm `<meta name="theme-color" content="#0b0a18">`.
+- Desktop (>768px): giữ nguyên bố cục flex và hành vi thu gọn sidebar qua `settings.sidebarCollapsed`.

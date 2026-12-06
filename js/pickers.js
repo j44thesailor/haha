@@ -172,6 +172,7 @@
     hiddenInput.type = "hidden";
     if (id) hiddenInput.id = id;
     if (name) hiddenInput.name = name;
+    wrapper.appendChild(trigger);
     wrapper.appendChild(hiddenInput);
 
     let currentValue = value || "";
@@ -468,6 +469,7 @@
     hiddenInput.type = "hidden";
     if (id) hiddenInput.id = id;
     if (name) hiddenInput.name = name;
+    wrapper.appendChild(trigger);
     wrapper.appendChild(hiddenInput);
 
     let currentValue = value || "";
@@ -763,6 +765,7 @@
     hiddenInput.type = "hidden";
     if (id) hiddenInput.id = id;
     if (name) hiddenInput.name = name;
+    wrapper.appendChild(trigger);
     wrapper.appendChild(hiddenInput);
 
     let currentValue = value || "";

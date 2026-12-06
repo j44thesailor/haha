@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b0a18" />
   <title>Lịch Google Clone</title>
   <link rel="stylesheet" href="css/styles.css" />
 </head>
@@ -18,7 +19,7 @@
       <button data-view="week">Tuần</button>
       <button data-view="day">Ngày</button>
     </div>
-    <div class="header-actions"><button id="btn-new-event" class="btn btn-primary">+ Tạo sự kiện</button></div>
+    <div class="header-actions"><button id="btn-new-event" class="btn btn-primary" aria-label="Tạo sự kiện">+</button></div>
   </header>
   <div id="app-body">
     <aside id="sidebar">
@@ -31,6 +32,7 @@
         <label class="btn btn-full">↑ Nhập JSON<input id="btn-import" type="file" accept="application/json" hidden /></label>
       </div>
     </aside>
+    <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
     <main id="main">
       <div id="view-container"></div>
       <footer id="status-bar"><span id="status-left"></span><span id="status-right"></span></footer>

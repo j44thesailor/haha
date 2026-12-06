@@ -389,30 +389,32 @@
     const timeText = eventEl.querySelector(".tg-event-time").textContent;
     const startMin = Cal.date.parseTime(timeText.split(" \u2013 ")[0]);
     const endMin = Cal.date.parseTime(timeText.split(" \u2013 ")[1]);
-    const duration = endMin - startMin;
-    const eventId = eventEl.dataset.eventId;
-    const occDate = eventEl.dataset.occDate;
+const duration = endMin - startMin;
+const eventId = eventEl.dataset.eventId;
+const occDate = eventEl.dataset.occDate;
+const grabOffsetMin = getMinutesFromY(colEl, e.clientY) - startMin;
 
-    dragState = {
-      type: "move",
-      colEl: colEl,
-      eventEl: eventEl,
-      eventId: eventId,
-      occDate: occDate,
-      date: colEl.dataset.iso,
-      originalDate: colEl.dataset.iso,
-      originalStartMin: startMin,
-      originalEndMin: endMin,
-      duration: duration,
-      anchorMin: startMin,
-      currentMin: startMin,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      moved: false,
-      eventTop: parseFloat(eventEl.style.top) || 0,
-      eventLeft: parseFloat(eventEl.style.left) || 0,
-      eventWidth: parseFloat(eventEl.style.width) || 0
-    };
+dragState = {
+  type: "move",
+  colEl: colEl,
+  eventEl: eventEl,
+  eventId: eventId,
+  occDate: occDate,
+  date: colEl.dataset.iso,
+  originalDate: colEl.dataset.iso,
+  originalStartMin: startMin,
+  originalEndMin: endMin,
+  duration: duration,
+  grabOffsetMin: grabOffsetMin,
+  anchorMin: startMin,
+  currentMin: startMin,
+  startClientX: e.clientX,
+  startClientY: e.clientY,
+  moved: false,
+  eventTop: parseFloat(eventEl.style.top) || 0,
+  eventLeft: parseFloat(eventEl.style.left) || 0,
+  eventWidth: parseFloat(eventEl.style.width) || 0
+};
 
     try { e.target.setPointerCapture(e.pointerId); } catch (_) {}
     document.addEventListener("pointermove", onPointerMove);
@@ -541,9 +543,9 @@
 
     if (!targetCol) targetCol = dragState.colEl;
 
-    let currentMin = getMinutesFromY(targetCol, e.clientY);
-    currentMin = Cal.date.snapMinutes(currentMin, SNAP_STEP);
-    currentMin = Math.max(0, Math.min(24 * 60 - dragState.duration, currentMin));
+let currentMin = getMinutesFromY(targetCol, e.clientY) - (dragState.grabOffsetMin || 0);
+currentMin = Cal.date.snapMinutes(currentMin, SNAP_STEP);
+currentMin = Math.max(0, Math.min(24 * 60 - dragState.duration, currentMin));
 
     const newStartMin = currentMin;
     const newEndMin = newStartMin + dragState.duration;
@@ -633,36 +635,24 @@
     const newStart = Cal.date.minutesToHHmm(startMin);
     const newEnd = Cal.date.minutesToHHmm(finalEndMin === 24 * 60 ? 24 * 60 - 1 : finalEndMin);
 
-    const moved = dragState.moved;
-    cleanup();
+const moved = dragState.moved;
+cleanup();
 
-    if (moved) {
-      if (occDate) {
-        // Resize occurrence: exclude from master and create new event
-        const master = Cal.store.allEvents().find(function (e) { return e.id === eventId; });
-        if (master) {
-          Cal.store.excludeOccurrence(eventId, occDate);
-          Cal.store.createEvent({
-            title: master.title,
-            date: occDate,
-            start: newStart,
-            end: newEnd,
-            categoryId: master.categoryId,
-            description: master.description || "",
-            recurrence: null
-          });
-        }
-      } else {
-        Cal.store.updateEvent(eventId, { end: newEnd });
-      }
-      setTimeout(function () {
-        window.addEventListener("click", function swallowClick(ev) {
-          ev.stopPropagation();
-          ev.preventDefault();
-        }, { capture: true, once: true });
-      }, 0);
-    }
-  }
+if (moved) {
+  Cal.interactions.commitResize({
+    eventId: eventId,
+    occDate: occDate,
+    startMin: startMin,
+    endMin: finalEndMin
+  });
+  setTimeout(function () {
+    window.addEventListener("click", function swallowClick(ev) {
+      ev.stopPropagation();
+      ev.preventDefault();
+    }, { capture: true, once: true });
+  }, 0);
+}
+}
 
   function handleMoveUp(e) {
     const eventId = dragState.eventId;
@@ -678,37 +668,93 @@
     const dateChanged = newDate !== dragState.originalDate;
     const timeChanged = newStartMin !== dragState.originalStartMin;
 
-    cleanup();
+cleanup();
 
-    if (moved || dateChanged || timeChanged) {
-      if (occDate) {
-        // Move occurrence: exclude from master and create new event
-        const master = Cal.store.allEvents().find(function (e) { return e.id === eventId; });
-        if (master) {
-          Cal.store.excludeOccurrence(eventId, occDate);
-          Cal.store.createEvent({
-            title: master.title,
-            date: newDate,
-            start: newStart,
-            end: newEnd,
-            categoryId: master.categoryId,
-            description: master.description || "",
-            recurrence: null
-          });
-        }
-      } else {
-        Cal.store.updateEvent(eventId, { date: newDate, start: newStart, end: newEnd });
-      }
-      setTimeout(function () {
-        window.addEventListener("click", function swallowClick(ev) {
-          ev.stopPropagation();
-          ev.preventDefault();
-        }, { capture: true, once: true });
-      }, 0);
+if (moved || dateChanged || timeChanged) {
+  Cal.interactions.commitMove({
+    eventId: eventId,
+    occDate: occDate,
+    date: newDate,
+    startMin: newStartMin,
+    endMin: newEndMin
+  });
+  setTimeout(function () {
+    window.addEventListener("click", function swallowClick(ev) {
+      ev.stopPropagation();
+      ev.preventDefault();
+    }, { capture: true, once: true });
+  }, 0);
+}
+}
+
+  function commitMove(params) {
+  const eventId = params.eventId;
+  const occDate = params.occDate;
+  const date = params.date;
+  const startMin = params.startMin;
+  const endMin = params.endMin;
+  const displayEnd = endMin === 24 * 60 ? 24 * 60 - 1 : endMin;
+  const newStart = Cal.date.minutesToHHmm(startMin);
+  const newEnd = Cal.date.minutesToHHmm(displayEnd);
+
+  const master = Cal.store.allEvents().find(function (e) { return e.id === eventId; });
+  if (master && master.recurrence && occDate) {
+    const created = Cal.store.createEvent({
+      title: master.title,
+      date: date,
+      start: newStart,
+      end: newEnd,
+      categoryId: master.categoryId,
+      description: master.description || "",
+      recurrence: null
+    });
+    if (created) {
+      Cal.store.excludeOccurrence(eventId, occDate);
+    } else {
+      Cal.toast.show("Không thể di chuyển sự kiện", { type: "error" });
+    }
+  } else {
+    const res = Cal.store.updateEvent(eventId, { date: date, start: newStart, end: newEnd });
+    if (!res) {
+      Cal.toast.show("Không thể di chuyển sự kiện", { type: "error" });
     }
   }
+}
 
-  function onPointerCancel(e) {
+function commitResize(params) {
+  const eventId = params.eventId;
+  const occDate = params.occDate;
+  const startMin = params.startMin;
+  const endMin = params.endMin;
+  const displayEnd = endMin === 24 * 60 ? 24 * 60 - 1 : endMin;
+  const newStart = Cal.date.minutesToHHmm(startMin);
+  const newEnd = Cal.date.minutesToHHmm(displayEnd);
+
+  const master = Cal.store.allEvents().find(function (e) { return e.id === eventId; });
+  if (master && master.recurrence && occDate) {
+    const created = Cal.store.createEvent({
+      title: master.title,
+      date: occDate,
+      start: newStart,
+      end: newEnd,
+      categoryId: master.categoryId,
+      description: master.description || "",
+      recurrence: null
+    });
+    if (created) {
+      Cal.store.excludeOccurrence(eventId, occDate);
+    } else {
+      Cal.toast.show("Không thể di chuyển sự kiện", { type: "error" });
+    }
+  } else {
+    const res = Cal.store.updateEvent(eventId, { end: newEnd });
+    if (!res) {
+      Cal.toast.show("Không thể di chuyển sự kiện", { type: "error" });
+    }
+  }
+}
+
+function onPointerCancel(e) {
     if (!dragState) return;
     try { e.target.releasePointerCapture(e.pointerId); } catch (_) {}
     stopAutoScroll();
@@ -753,5 +799,5 @@
     vc.addEventListener("pointerdown", onPointerDown);
   }
 
-  Cal.interactions = { init: init, cancelGhost: cancelGhost };
+  Cal.interactions = { init: init, cancelGhost: cancelGhost, commitMove: commitMove, commitResize: commitResize };
 })();

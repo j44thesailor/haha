@@ -18,7 +18,7 @@
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; height: 100%; font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace; font-size: 13px; color: var(--text); background: var(--bg); }
+html, body { margin: 0; padding: 0; height: 100%; overflow-x: hidden; font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace; font-size: 13px; color: var(--text); background: var(--bg); }
 
   #app-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
   #app-header h1 { font-size: 16px; margin: 0 16px 0 8px; font-weight: 600; letter-spacing: .08em; color: var(--text); flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -30,7 +30,7 @@ html, body { margin: 0; padding: 0; height: 100%; font-family: "JetBrains Mono",
   .view-switch button:hover { border-color: var(--border-strong); }
   .view-switch button.active { border-color: var(--border-strong); box-shadow: 0 0 0 1px var(--accent), 0 0 16px rgba(139,123,255,.25); color: var(--accent); background: var(--panel); }
   .header-actions { margin-left: auto; display: flex; gap: 8px; flex-shrink: 0; }
-#app-body { display: flex; height: calc(100vh - 57px); }
+#app-body { display: flex; height: calc(100dvh - 57px); }
 #sidebar { width: 260px; border-right: 1px solid var(--border); padding: 12px; overflow: auto; background: var(--surface); transition: width .2s; display: flex; flex-direction: column; gap: 12px; }
 #sidebar.collapsed { width: 0; padding: 0; overflow: hidden; }
 #main { flex: 1; overflow: hidden; display: flex; flex-direction: column; background: radial-gradient(ellipse at center, rgba(139,123,255,.08), transparent 60%), var(--bg); }
@@ -150,9 +150,92 @@ html, body { margin: 0; padding: 0; height: 100%; font-family: "JetBrains Mono",
 *::-webkit-scrollbar-track { background: var(--surface); }
 *::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
 
+/* ===== Mobile (≤768px): drawer sidebar, header, chạm, tuần, modal ===== */
 @media (max-width: 768px) {
-  #sidebar { width: 200px; }
   .month-cell { min-height: 70px; }
+  /* layout */
+  #app-header { flex-wrap: wrap; row-gap: 6px; padding: 8px 12px; }
+  #app-header h1 { font-size: 15px; }
+  #app-body { height: calc(100dvh - 110px); } /* cho phép header xuống 2 hàng mà không bị cắt đáy */
+
+  /* nút & điều hướng: vùng chạm ≥44×44 */
+  #btn-sidebar, #btn-today, #btn-prev, #btn-next,
+  .view-switch button, .icon-btn, .btn,
+  #mini-cal button[data-act] {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 12px;
+  }
+
+  /* mini-calendar: ô ngày ≥44×44 */
+  .mini-day { height: 44px; display: flex; align-items: center; justify-content: center; padding: 0; }
+
+  /* sidebar thành ngăn kéo fixed, không chiếm chỗ của #main */
+  #sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 280px;
+    z-index: 50;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+    overflow-y: auto;
+    border-right: 1px solid var(--border);
+    box-shadow: 6px 0 24px rgba(0, 0, 0, 0.3);
+  }
+  #sidebar.open { transform: translateX(0); }
+
+  .sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    z-index: 45;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s ease;
+  }
+  .sidebar-backdrop.open { opacity: 1; pointer-events: auto; }
+
+  /* view Tuần: cột ngày tối thiểu ~88px, cột giờ dính trái, header lưới thẳng hàng */
+  .tg-daycol { min-width: 88px; }
+  .tg-dayhead { min-width: 88px; }
+  .tg-header, .tg-grid { min-width: calc(60px + 7 * 88px); }
+  .tg-timecol { position: sticky; left: 0; z-index: 4; background: var(--panel); border-right: 1px solid var(--border); }
+  .tg-corner { position: sticky; left: 0; z-index: 4; background: var(--surface); }
+
+  /* modal: bottom sheet, nằm trong viewport, không bị cắt mép */
+  .modal-root { padding: 0; align-items: flex-end; justify-content: center; }
+  .modal-box {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: 0;
+    width: auto;
+    max-width: none;
+    max-height: 90dvh;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    margin: 0;
+  }
+
+  /* popover chọn ngày/giờ: căn giữa ngang, tối đa 100% − 16px */
+  .picker-popover {
+    position: fixed !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    max-width: calc(100% - 16px) !important;
+    width: auto;
+  }
+  .picker-nav-btn { width: 44px; height: 44px; }
+  .picker-day, .time-picker-item { height: 44px; }
+}
+
+@media (max-width: 480px) {
+  .form-row-datetime { grid-template-columns: 1fr; }
+  .form-row-datetime-item { width: 100%; }
 }
 
 /* Toast */

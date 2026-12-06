@@ -89,9 +89,9 @@
         ev.style.borderLeftColor = catColor(e.categoryId);
         const titleText = (e.recurrence ? "↻ " : "") + e.title;
         ev.textContent = titleText;
-        ev.dataset.eventId = e.masterId || e.id;
-        ev.dataset.occDate = e.date;
-        list.appendChild(ev);
+ev.dataset.eventId = e.masterId || e.id;
+if (e.isOccurrence === true) ev.dataset.occDate = e.date;
+list.appendChild(ev);
       });
       if (dayEvents.length > max) {
         const more = document.createElement("div");
@@ -275,9 +275,9 @@
           const resizeHandle = document.createElement("div");
           resizeHandle.className = "tg-resize-handle";
           ev.appendChild(resizeHandle);
-          ev.dataset.eventId = it.ev.masterId || it.ev.id;
-          ev.dataset.occDate = it.ev.date;
-          col.appendChild(ev);
+ev.dataset.eventId = it.ev.masterId || it.ev.id;
+if (it.ev.isOccurrence === true) ev.dataset.occDate = it.ev.date;
+col.appendChild(ev);
         });
       grid.appendChild(col);
     });

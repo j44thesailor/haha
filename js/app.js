@@ -124,6 +124,20 @@
     syncFromStore();
     state.currentDate = new Date();
 
+    const sidebarEl = document.getElementById("sidebar");
+    const backdropEl = document.getElementById("sidebar-backdrop");
+    const narrowMedia = window.matchMedia("(max-width: 768px)");
+
+    function closeSidebarDrawer() {
+      sidebarEl.classList.remove("open");
+      backdropEl.classList.remove("open");
+    }
+
+    backdropEl.addEventListener("click", closeSidebarDrawer);
+    narrowMedia.addEventListener("change", function () {
+      if (!narrowMedia.matches) closeSidebarDrawer();
+    });
+
     // header buttons
     document.getElementById("btn-today").addEventListener("click", function () {
       state.currentDate = new Date();
@@ -146,9 +160,15 @@
     });
 
     document.getElementById("btn-sidebar").addEventListener("click", function () {
-      state.sidebarCollapsed = !state.sidebarCollapsed;
-      saveSettings();
-      renderAll();
+      if (narrowMedia.matches) {
+        // ngăn kéo màn hình hẹp: chỉ toggle class tạm trong DOM, KHÔNG lưu settings.sidebarCollapsed
+        sidebarEl.classList.toggle("open");
+        backdropEl.classList.toggle("open");
+      } else {
+        state.sidebarCollapsed = !state.sidebarCollapsed;
+        saveSettings();
+        renderAll();
+      }
     });
 
     // export/import
@@ -190,6 +210,7 @@
       if (day) {
         state.currentDate = Cal.date.parseISODate(day.dataset.iso);
         renderAll();
+        if (narrowMedia.matches) closeSidebarDrawer();
       }
     });
 
