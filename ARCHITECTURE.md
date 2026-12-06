@@ -15,6 +15,9 @@ Dependency direction: date ← store ← views/modal/pickers ← interactions �
 ## Data flow
 action (user) → Cal.store mutation → save() → notify() → subscribers (app renderAll) → views render into DOM.
 
+## Chuyển tháng (view Tháng & mini-calendar)
+- `app.js monthStepDate(from, delta)`: `addMonths` rồi đặt `currentDate` về **ngày 1** của tháng đích (hoặc về **hôm nay** nếu tháng đích là tháng hiện tại) → tránh trôi ngày 31/1 → 28/2 → 28/3. Dùng cho `stepView` (view Tháng) và nút ‹ › của mini-calendar.
+
 ## Xử lý lỗi lưu (quota / chỉ đọc)
 - Mọi hàm mutate (`createEvent`, `updateEvent`, `deleteEvent`, `excludeOccurrence`, `unexcludeOccurrence`, `restoreEvent`, `importEvents`, `setSettings`, `setHiddenCategories`, `setSidebarCollapsed`) chụp snapshot trạng thái (`state.events` và `state.settings`) qua `JSON.parse(JSON.stringify(state))` trước khi sửa. Nếu `save()` trả `false` → khôi phục snapshot, KHÔNG `notify()`, trả giá trị thất bại (`null` / `false`).
 - `restoreEvent(ev)`: kiểm tra `validateEvent(ev)`, trả `false` nếu id đã tồn tại trong `state.events`, ngược lại push sự kiện vào `state.events`, `save()`, `notify()`, trả `true`. Tất cả hàm mutate trả thất bại và không đổi `state` khi `isReadOnly() === true`.

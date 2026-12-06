@@ -138,8 +138,15 @@
     }
   }
 
+  function monthStepDate(from, delta) {
+    const target = Cal.date.addMonths(from, delta);
+    const now = new Date();
+    if (target.getFullYear() === now.getFullYear() && target.getMonth() === now.getMonth()) return now;
+    return new Date(target.getFullYear(), target.getMonth(), 1);
+  }
+
   function stepView(delta) {
-    if (state.view === "month") state.currentDate = Cal.date.addMonths(state.currentDate, delta);
+    if (state.view === "month") state.currentDate = monthStepDate(state.currentDate, delta);
     else if (state.view === "week") state.currentDate = Cal.date.addDays(state.currentDate, delta * 7);
     else state.currentDate = Cal.date.addDays(state.currentDate, delta);
     renderAll();
@@ -280,8 +287,8 @@
     mini.addEventListener("click", function (e) {
       const btn = e.target.closest("button[data-act]");
       if (btn) {
-        if (btn.dataset.act === "prev") state.currentDate = Cal.date.addMonths(state.currentDate, -1);
-        else state.currentDate = Cal.date.addMonths(state.currentDate, 1);
+        if (btn.dataset.act === "prev") state.currentDate = monthStepDate(state.currentDate, -1);
+        else state.currentDate = monthStepDate(state.currentDate, 1);
         renderAll();
         return;
       }

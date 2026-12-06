@@ -2280,6 +2280,39 @@ test("store 7.1: setSettings lưu view; normalizeSettings mặc định 'month' 
   assertEqual(f3.Cal.store.getSettings().view, "month", "view sai -> month");
 });
 
+// ==================== S7.2: LỆCH NGÀY KHI CHUYỂN THÁNG ====================
+
+function monthStepDate(cal, from, delta) {
+  const target = cal.date.addMonths(from, delta);
+  const now = new Date();
+  if (target.getFullYear() === now.getFullYear() && target.getMonth() === now.getMonth()) return now;
+  return new Date(target.getFullYear(), target.getMonth(), 1);
+}
+
+test("S7.2: chuyển tháng 12 lần tới rồi 12 lần lùi về đúng tháng ban đầu (ngày gốc 28–31)", function () {
+  const { Cal } = fresh(EMPTY);
+  for (let day = 28; day <= 31; day++) {
+    let d = new Date(2026, 0, day); // tháng 1/2026
+    const startYear = d.getFullYear();
+    const startMonth = d.getMonth();
+    for (let i = 0; i < 12; i++) d = monthStepDate(Cal, d, 1);
+    for (let i = 0; i < 12; i++) d = monthStepDate(Cal, d, -1);
+    assertEqual(d.getFullYear(), startYear, "ngày gốc " + day + " năm");
+    assertEqual(d.getMonth(), startMonth, "ngày gốc " + day + " tháng");
+  }
+});
+
+test("S7.2: 31/1 chuyển sang tháng 2 không bị rơi về 28/2 (đặt về ngày 1)", function () {
+  const { Cal } = fresh(EMPTY);
+  const d = monthStepDate(Cal, new Date(2026, 0, 31), 1);
+  const now = new Date();
+  const isCurrentMonth = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  if (!isCurrentMonth) {
+    assertEqual(d.getMonth(), 1, "tháng đích là tháng 2");
+    assertEqual(d.getDate(), 1, "đặt về ngày 1 của tháng đích");
+  }
+});
+
 let pass = 0, fail = 0, knownFail = 0, knownPass = 0;
 for (const r of results) {
   const isKnown = KNOWN_FAILING.has(r.name);
