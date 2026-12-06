@@ -61,6 +61,7 @@ Migration: when schemaVersion increases, add a migrate() branch in store.js that
 - `.tg-header` nằm bên trong `.tg-body` (`position: sticky; top: 0`) → header ngày thẳng hàng tuyệt đối với cột khi cuộn dọc/ngang.
 - `.tg-grid` chứa `.tg-timecol` + các `.tg-daycol`; mỗi cột có chiều cao cố định `24 * HOUR_HEIGHT` (1152px) nên click/kéo nhận đúng mọi giờ 00:00–23:59; đường kẻ dọc chạy hết 24 giờ.
 - `app.js renderAll`: lưu `.tg-body.scrollTop` trước khi render và khôi phục sau (chỉ Tuần/Ngày); `scrollTo8()` chỉ chạy khi mở app lần đầu và khi đổi từ view khác sang Tuần/Ngày.
+- Mini-calendar: `renderMiniCal` nhận `events` và hiện chấm (`.mini-dot`) dưới ngày có sự kiện (theo `hiddenCategories`); `app.js` tự gọi `Cal.store.eventsInRange` cho đúng 42 ô của mini-calendar rồi truyền vào (render vẫn thuần).
 - `setInterval` 60s: chỉ cập nhật `top` của `.tg-nowline`; phát hiện qua nửa đêm (`toISODate` đổi) thì `renderAll()` 1 lần để cập nhật "hôm nay" ở mọi view.
 
 ## Interactions (create/move/resize) — `js/interactions.js`

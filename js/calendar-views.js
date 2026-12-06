@@ -33,6 +33,11 @@
     const month = state.currentDate.getMonth();
     const first = new Date(year, month, 1);
     const start = Cal.date.startOfWeek(first);
+    const hidden = state.hiddenCategories || [];
+    const withEvents = {};
+    (events || []).forEach(function (e) {
+      if (hidden.indexOf(e.categoryId) === -1) withEvents[e.date] = true;
+    });
     const wrap = document.createElement("div");
     wrap.className = "mini-cal";
     const head = document.createElement("div");
@@ -63,6 +68,11 @@
       cell.textContent = d.getDate();
       cell.dataset.iso = Cal.date.toISODate(d);
       cell.setAttribute("aria-label", formatDateVN(d));
+      if (withEvents[cell.dataset.iso]) {
+        const dot = document.createElement("span");
+        dot.className = "mini-dot";
+        cell.appendChild(dot);
+      }
       grid.appendChild(cell);
     }
     wrap.appendChild(grid);

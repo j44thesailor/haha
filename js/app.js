@@ -60,7 +60,11 @@
     else Cal.views.renderDay(container, state, events);
 
     const mini = document.getElementById("mini-cal");
-    Cal.views.renderMiniCal(mini, state, events);
+    const miniFirst = new Date(state.currentDate.getFullYear(), state.currentDate.getMonth(), 1);
+    const miniStart = Cal.date.startOfWeek(miniFirst);
+    const miniStartISO = Cal.date.toISODate(miniStart);
+    const miniEndISO = Cal.date.toISODate(Cal.date.addDays(miniStart, 41));
+    Cal.views.renderMiniCal(mini, state, Cal.store.eventsInRange(miniStartISO, miniEndISO));
 
     // sidebar collapsed
     const sidebar = document.getElementById("sidebar");

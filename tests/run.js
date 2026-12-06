@@ -2313,6 +2313,34 @@ test("S7.2: 31/1 chuyển sang tháng 2 không bị rơi về 28/2 (đặt về 
   }
 });
 
+// ==================== S7.3: MINI-CALENDAR CHẤM SỰ KIỆN ====================
+
+test("S7.3: mini-calendar hiện chấm cho ngày có sự kiện theo danh mục đang hiện", function () {
+  const { Cal, document } = fresh(EMPTY);
+  const now = new Date();
+  const state = { currentDate: now, hiddenCategories: [] };
+  const iso = Cal.date.toISODate(now);
+  const events = [
+    { id: "a", title: "A", date: iso, start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1 },
+    { id: "b", title: "B", date: iso, start: "10:00", end: "11:00", categoryId: "personal", description: "", createdAt: 1, updatedAt: 1 }
+  ];
+  function findDay(cont) {
+    const days = cont.querySelectorAll(".mini-day");
+    for (let i = 0; i < days.length; i++) if (days[i].dataset.iso === iso) return days[i];
+    return null;
+  }
+  const c1 = document.createElement("div");
+  Cal.views.renderMiniCal(c1, state, events);
+  const t1 = findDay(c1);
+  assert(t1 !== null, "mini-day hôm nay tồn tại");
+  assert(t1.querySelector(".mini-dot") !== null, "có chấm khi có sự kiện");
+  state.hiddenCategories = ["work", "personal"];
+  const c2 = document.createElement("div");
+  Cal.views.renderMiniCal(c2, state, events);
+  const t2 = findDay(c2);
+  assert(t2 !== null && t2.querySelector(".mini-dot") === null, "ẩn hết danh mục -> không còn chấm");
+});
+
 let pass = 0, fail = 0, knownFail = 0, knownPass = 0;
 for (const r of results) {
   const isKnown = KNOWN_FAILING.has(r.name);
