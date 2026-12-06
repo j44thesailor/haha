@@ -307,12 +307,10 @@
     window.addEventListener("storage", function (e) {
       if (e.key === "calendar.v1") {
         Cal.store.reload();
-        syncFromStore();
-        renderAll();
       }
     });
 
-    Cal.store.subscribe(function () { renderAll(); });
+    Cal.store.subscribe(function () { syncFromStore(); renderAll(); });
 
     Cal.interactions.init();
 
