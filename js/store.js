@@ -20,7 +20,7 @@ let backupCounter = 0;
   function backupKey(){return BACKUP_PREFIX + Date.now() + "-" + (++backupCounter);}
   function pruneBackups(){const keys=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf(BACKUP_PREFIX)===0)keys.push(k);}keys.sort();while(keys.length>3){localStorage.removeItem(keys.shift());}}
   function backupRaw(raw){try{localStorage.setItem(backupKey(),raw);pruneBackups();}catch(e){}}
-  function normalizeSettings(s){if(!s||typeof s!=="object")s={};if(!Array.isArray(s.hiddenCategories))s.hiddenCategories=[];if(typeof s.sidebarCollapsed!=="boolean")s.sidebarCollapsed=false;return s;}
+  function normalizeSettings(s){if(!s||typeof s!=="object")s={};if(!Array.isArray(s.hiddenCategories))s.hiddenCategories=[];if(typeof s.sidebarCollapsed!=="boolean")s.sidebarCollapsed=false;if(["month","week","day"].indexOf(s.view)===-1)s.view="month";return s;}
   function filterEvents(parsed){const events=Array.isArray(parsed.events)?parsed.events:[];const valid=[];let dropped=0;events.forEach(function(e){const copy=(e&&typeof e==="object")?Object.assign({},e):e;if(typeof copy.description!=="string")copy.description="";if(typeof copy.createdAt!=="number")copy.createdAt=Date.now();if(typeof copy.updatedAt!=="number")copy.updatedAt=Date.now();if(validateEvent(copy))valid.push(copy);else dropped++;});return {events:valid,dropped:dropped};}
 
 let state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
@@ -364,6 +364,7 @@ function restoreState(snap) { state = snap; }
     const snap = snapshotState();
     if (partial.hiddenCategories !== undefined) state.settings.hiddenCategories = Array.isArray(partial.hiddenCategories) ? partial.hiddenCategories.slice() : state.settings.hiddenCategories;
     if (partial.sidebarCollapsed !== undefined) state.settings.sidebarCollapsed = !!partial.sidebarCollapsed;
+    if (partial.view !== undefined && ["month","week","day"].indexOf(partial.view) !== -1) state.settings.view = partial.view;
     if (!save()) { restoreState(snap); return; }
     notify();
   }

@@ -13,10 +13,17 @@
     const s = Cal.store.getSettings();
     state.hiddenCategories = s.hiddenCategories.slice();
     state.sidebarCollapsed = s.sidebarCollapsed;
+    state.view = s.view;
   }
 
   function saveSettings() {
-    Cal.store.setSettings({ hiddenCategories: state.hiddenCategories, sidebarCollapsed: state.sidebarCollapsed });
+    Cal.store.setSettings({ hiddenCategories: state.hiddenCategories, sidebarCollapsed: state.sidebarCollapsed, view: state.view });
+  }
+
+  function setActiveViewButton() {
+    document.querySelectorAll(".view-switch button").forEach(function (x) {
+      x.classList.toggle("active", x.dataset.view === state.view);
+    });
   }
 
   function titleForView() {
@@ -141,6 +148,7 @@
   function init() {
     syncFromStore();
     state.currentDate = new Date();
+    setActiveViewButton();
 
     const sidebarEl = document.getElementById("sidebar");
     const backdropEl = document.getElementById("sidebar-backdrop");
@@ -199,7 +207,8 @@
       b.addEventListener("click", function () {
         const prevView = state.view;
         state.view = b.dataset.view;
-        document.querySelectorAll(".view-switch button").forEach(function (x) { x.classList.toggle("active", x === b); });
+        saveSettings();
+        setActiveViewButton();
         renderAll();
         if (prevView !== state.view && (state.view === "week" || state.view === "day")) scrollTo8();
       });
@@ -230,7 +239,8 @@
       if (more) {
         state.currentDate = Cal.date.parseISODate(more.dataset.iso);
         state.view = "day";
-        document.querySelectorAll(".view-switch button").forEach(function (x) { x.classList.toggle("active", x.dataset.view === "day"); });
+        saveSettings();
+        setActiveViewButton();
         renderAll();
         return;
       }

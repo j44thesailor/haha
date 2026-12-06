@@ -2264,6 +2264,22 @@ test("a11y: eventAriaLabel formats correctly for Vietnamese locale", function ()
   assert(ariaLabel.includes("25 tháng 12, 2026"), "includes Vietnamese date format");
 });
 
+// ==================== S7.1: NHỚ VIEW ĐANG XEM ====================
+
+test("store 7.1: setSettings lưu view; normalizeSettings mặc định 'month' khi thiếu/sai", function () {
+  const { Cal, data } = fresh(EMPTY);
+  Cal.store.setSettings({ view: "day" });
+  assertEqual(Cal.store.getSettings().view, "day", "view lưu trong settings");
+  const stored = JSON.parse(data["calendar.v1"]);
+  assertEqual(stored.settings.view, "day", "view ghi xuống localStorage");
+  // dữ liệu cũ thiếu view -> mặc định month
+  const f2 = fresh(JSON.stringify({ schemaVersion: 1, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } }));
+  assertEqual(f2.Cal.store.getSettings().view, "month", "thiếu view -> month");
+  // view không hợp lệ -> month
+  const f3 = fresh(JSON.stringify({ schemaVersion: 1, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false, view: "year" } }));
+  assertEqual(f3.Cal.store.getSettings().view, "month", "view sai -> month");
+});
+
 let pass = 0, fail = 0, knownFail = 0, knownPass = 0;
 for (const r of results) {
   const isKnown = KNOWN_FAILING.has(r.name);

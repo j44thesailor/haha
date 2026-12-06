@@ -35,7 +35,8 @@ Drag-create flow:
 pointerdown on empty day column → interactions tracks drag → ghost rendered live → pointerup → modal.openQuick({date,start,end,anchorRect}) → user submits → store.createEvent → notify → renderAll → overlap layout applies.
 
 ## Data schema
-localStorage key `calendar.v1` = { schemaVersion:1, events:[], settings:{ hiddenCategories, sidebarCollapsed } }.
+localStorage key `calendar.v1` = { schemaVersion:1, events:[], settings:{ hiddenCategories, sidebarCollapsed, view } }.
+`settings.view` là `"month"|"week"|"day"` (mặc định `"month"` khi thiếu/sai — xem `normalizeSettings`); KHÔNG lưu `currentDate` (app luôn mở ở hôm nay). `setSettings` nhận `view` hợp lệ; đổi view qua `app.js` gọi `saveSettings()`.
 Backup keys: `calendar.v1.backup.<timestamp>` (max 3). Read-only mode when schemaVersion > current.
 Event: { id, title, date:"YYYY-MM-DD", start:"HH:mm", end:"HH:mm", categoryId, description, createdAt, updatedAt, recurrence }.
 recurrence: null, hoặc { freq:"daily"|"weekly"|"monthly", interval:number(1..365), byWeekdays?:number[] (0..6), until?:string|null, exdates?:string[] }.
