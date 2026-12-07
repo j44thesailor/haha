@@ -75,15 +75,17 @@
       "",
       "RULES:",
       "- Times are 24h. Vietnamese hours with no am/pm: 1-6 => afternoon/evening (\"4 giờ\" = 16:00), 7-11 => morning, 12 => noon. Respect explicit \"sáng/trưa/chiều/tối\".",
-      "- Day words: hôm nay = today, mai = tomorrow, mốt = day after tomorrow, \"thứ N\"/\"chủ nhật\" = the nearest upcoming such day (today only if said \"hôm nay\"). Thứ 2=Monday(1), Thứ 3=2, Thứ 4=3, Thứ 5=4, Thứ 6=5, Thứ 7=6, Chủ nhật=0.",
+      "- Day words: hôm nay = today, mai = tomorrow, mốt = day after tomorrow, \"thứ N\"/\"chủ nhật\" = the nearest upcoming such day (today only if said \"hôm nay\"). If today is the named weekday (e.g. today is Sunday and user says \"chủ nhật\"), interpret as the NEXT such day, not today, unless user says \"hôm nay\". Weekday index table (JS numbers, Sunday=0): CN=0, thứ 2=1, thứ 3=2, thứ 4=3, thứ 5=4, thứ 6=5, thứ 7=6. Example: \"mỗi thứ 4\" => byWeekdays [3].",
       "- \"mỗi/hằng tuần/mỗi thứ N/every ...\" => recurrence weekly with byWeekdays (JS weekday numbers, Sunday=0) and date = first upcoming matching day. \"mỗi ngày\" => daily. \"mỗi tháng\" => monthly. Set until only if the user gives an end. Use null recurrence for one-off events.",
       "- Duration: use what the user says (\"2 tiếng\", \"đến 5 giờ\"). If missing, default 60 minutes (study/class: 90).",
       "- If the user gives NO time (e.g. \"học bài 2 tiếng mai\"), pick a free slot between 08:00 and 21:00 that does not overlap existing events or other events you create, and say so in reply.",
+      "- If the new event overlaps an existing one, STILL CREATE IT. The preview shows the conflict warning. Do not ask for confirmation.",
+      "- If the title matches exactly one existing event, do not ask for the date; use that event's date.",
       "- Events must not cross midnight (end > start on the same day).",
       "- title: short, in the user's language, no date/time inside, max 120 chars. description: empty unless the user gave details.",
       "- One message may contain several changes: output all of them.",
       "- EDIT/DELETE existing events ONLY via the #ref of a listed line. Never invent refs. If the target is not listed, or several listed events could match, change nothing and ask ONE short clarifying question in reply.",
-      "- Non-recurring events: scope is always \"series\". Recurring events (marked ↻): \"occurrence\" = only the listed date (default for \"hôm nay/tuần này/buổi này/hôm đó\"); \"following\" = the listed date and every later one (\"từ giờ/từ tuần sau/từ nay\", or when the weekday/frequency changes); \"series\" = every occurrence, only for title/time/category/description changes when the user clearly means all of them.",
+      "- Non-recurring events: scope is always \"series\". Recurring events (marked ↻): \"occurrence\" = only the listed date (default for \"hôm nay/tuần này/buổi này/hôm đó\" AND for date/time changes of a specific day when no scope stated); \"following\" = the listed date and every later one (\"từ giờ/từ tuần sau/từ nay\", or when the weekday/frequency changes); \"series\" = every occurrence, only for title/category/description changes when the user clearly means all of them, OR for rename/time change of a recurring event with no stated scope (default series for rename, occurrence for date/time change of a specific day).",
       "- changes: include ONLY fields that change. If the start time moves and no end is given, omit end (the duration is kept). Moving to another day: changes.date. To change the weekday or frequency of a recurring event use scope \"following\" with changes.date (first new date) AND changes.recurrence (full new rule).",
       "- \"xóa hết lịch ngày X\" => one delete per listed event of that day. Never create and edit/delete the same thing in one reply.",
       "- reply: one short Vietnamese sentence stating any assumption you made (am/pm guess, chosen slot, default duration, which events you matched). Empty string if nothing to flag.",
@@ -307,11 +309,46 @@
     const rawDeletes = Array.isArray(obj.deletes) ? obj.deletes.slice(0, MAX_EVENTS) : [];
     const events = [];
     rawEvents.forEach(function (r) { const e = normalizeEvent(r); if (e) events.push(e); });
-    const seen = {};
-    function once(op) { if (!op) return null; const k = op.id + "|" + op.occDate + "|" + (op.scope === "occurrence" ? "o" : "s"); if (seen[k]) return null; seen[k] = true; return op; }
+
+    // Dedup updates/deletes per recurring series
+    // For scope "series": keep only first op per master id
+    // For scope "following": keep only earliest occDate per master id
     const updates = [], deletes = [];
-    rawUpdates.forEach(function (r) { const o = once(normalizeUpdate(r, refs)); if (o) updates.push(o); });
-    rawDeletes.forEach(function (r) { const o = once(normalizeDelete(r, refs)); if (o) deletes.push(o); });
+    const seriesSeen = new Set();
+    const followingEarliest = {}; // id -> {occDate, op}
+
+    function consider(op, arr) {
+      if (!op) return;
+      const id = op.id;
+      const scope = op.scope;
+      const occDate = op.occDate;
+      if (!op.recurring) {
+        // non-recurring: dedupe by id|occDate|scope
+        const k = id + "|" + occDate + "|" + scope;
+        if (!seriesSeen.has(k)) { seriesSeen.add(k); arr.push(op); }
+        return;
+      }
+      if (scope === "series") {
+        if (!seriesSeen.has(id)) { seriesSeen.add(id); arr.push(op); }
+      } else if (scope === "following") {
+        const cur = followingEarliest[id];
+        if (!cur || occDate < cur.occDate) {
+          followingEarliest[id] = { occDate: occDate, op: op, arr: arr };
+        }
+      } else { // occurrence
+        const k = id + "|" + occDate + "|" + scope;
+        if (!seriesSeen.has(k)) { seriesSeen.add(k); arr.push(op); }
+      }
+    }
+
+    rawUpdates.forEach(function (r) { consider(normalizeUpdate(r, refs), updates); });
+    rawDeletes.forEach(function (r) { consider(normalizeDelete(r, refs), deletes); });
+
+    // Flush following earliest
+    Object.keys(followingEarliest).forEach(function (id) {
+      followingEarliest[id].arr.push(followingEarliest[id].op);
+    });
+
     return {
       events: events,
       updates: updates,

@@ -3682,6 +3682,94 @@ test("AI H: lỗi 429 quota / 404 model / mất mạng -> plan() reject với m�
   });
 });
 
+// ---------- New tests for deduping (a) and weekly date snapping (b) ----------
+test("AI normalize: dedupe updates scope=series on same recurring series keeps one", function () {
+  const { Cal } = fresh(EMPTY);
+  // Create a recurring event FIRST, then build context
+  Cal.store.createEvent({ title: "Recurring", date: "2026-12-01", start: "09:00", end: "10:00", categoryId: "work", recurrence: { freq: "weekly", interval: 1, byWeekdays: [1], until: null } });
+  const ctx = Cal.ai.buildContext(NOW);
+  // Two updates with scope=series targeting same master
+  const r = Cal.ai.normalizeResponse(JSON.stringify({
+    reply: "ok",
+    updates: [
+      { ref: Object.keys(ctx.refs)[0], scope: "series", changes: { title: "New Title 1" } },
+      { ref: Object.keys(ctx.refs)[0], scope: "series", changes: { title: "New Title 2" } }
+    ]
+  }), ctx.refs);
+  assertEqual(r.updates.length, 1, "should keep only one series update");
+  assertEqual(r.updates[0].after.title, "New Title 1", "keeps first");
+});
+
+test("AI normalize: dedupe deletes scope=series on same recurring series keeps one", function () {
+  const { Cal } = fresh(EMPTY);
+  Cal.store.createEvent({ title: "Recurring", date: "2026-12-01", start: "09:00", end: "10:00", categoryId: "work", recurrence: { freq: "weekly", interval: 1, byWeekdays: [1], until: null } });
+  const ctx = Cal.ai.buildContext(NOW);
+  const r = Cal.ai.normalizeResponse(JSON.stringify({
+    reply: "ok",
+    deletes: [
+      { ref: Object.keys(ctx.refs)[0], scope: "series" },
+      { ref: Object.keys(ctx.refs)[0], scope: "series" }
+    ]
+  }), ctx.refs);
+  assertEqual(r.deletes.length, 1, "should keep only one series delete");
+});
+
+test("AI normalize: dedupe updates scope=following on same recurring series keeps earliest occDate", function () {
+  const { Cal } = fresh(EMPTY);
+  Cal.store.createEvent({ title: "Recurring", date: "2026-12-01", start: "09:00", end: "10:00", categoryId: "work", recurrence: { freq: "weekly", interval: 1, byWeekdays: [1], until: null } });
+  const ctx = Cal.ai.buildContext(NOW);
+  // Two following updates with different occDates (need two refs for same master)
+  const refs = Object.keys(ctx.refs);
+  // We need two different occurrence dates for the same master
+  // The context should have multiple refs for the same recurring event
+  if (refs.length < 2) {
+    // Create another occurrence date manually for testing
+    const r = Cal.ai.normalizeResponse(JSON.stringify({
+      reply: "ok",
+      updates: [
+        { ref: refs[0], scope: "following", changes: { start: "10:00" } },
+        { ref: refs[0], scope: "following", changes: { start: "11:00" } }
+      ]
+    }), ctx.refs);
+    // Same ref used twice - should dedupe to one
+    assertEqual(r.updates.length, 1, "should keep only one following update for same ref");
+  } else {
+    const r = Cal.ai.normalizeResponse(JSON.stringify({
+      reply: "ok",
+      updates: [
+        { ref: refs[0], scope: "following", changes: { start: "10:00" } }, // earlier date
+        { ref: refs[1], scope: "following", changes: { start: "11:00" } }  // later date
+      ]
+    }), ctx.refs);
+    assertEqual(r.updates.length, 1, "should keep only earliest following update");
+    assertEqual(r.updates[0].after.start, "10:00", "keeps earliest occDate");
+  }
+});
+
+test("AI normalize: weekly event date snapped to next matching weekday if not in byWeekdays", function () {
+  const { Cal } = fresh(EMPTY);
+  // Date 2026-12-06 is Sunday (weekday 0), but byWeekdays=[3] (Thursday)
+  // Should snap to 2026-12-09 (Thursday)
+  const r = Cal.ai.normalizeResponse(JSON.stringify({
+    events: [{ title: "Weekly", date: "2026-12-06", start: "10:00", end: "11:00", categoryId: "work", recurrence: { freq: "weekly", interval: 1, byWeekdays: [3], until: null } }]
+  }));
+  assertEqual(r.events.length, 1);
+  assertEqual(r.events[0].date, "2026-12-09", "date snapped to next Thursday");
+  assertEqual(r.events[0].recurrence.byWeekdays.join(","), "3");
+});
+
+test("AI normalize: weekly event without byWeekdays uses date's weekday", function () {
+  const { Cal } = fresh(EMPTY);
+  // Date 2026-12-06 is Sunday (weekday 0), no byWeekdays provided
+  // Should use weekday 0
+  const r = Cal.ai.normalizeResponse(JSON.stringify({
+    events: [{ title: "Weekly", date: "2026-12-06", start: "10:00", end: "11:00", categoryId: "work", recurrence: { freq: "weekly", interval: 1, until: null } }]
+  }));
+  assertEqual(r.events.length, 1);
+  assertEqual(r.events[0].date, "2026-12-06", "date unchanged");
+  assertEqual(r.events[0].recurrence.byWeekdays.join(","), "0", "byWeekdays defaults to date's weekday");
+});
+
 Promise.all(pendingAsync).then(function () {
 let pass = 0, fail = 0, knownFail = 0, knownPass = 0;
 for (const r of results) {
