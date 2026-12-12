@@ -146,7 +146,7 @@ body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; 
 .modal-meta { color: var(--muted); margin-bottom: 8px; overflow-wrap: anywhere; word-break: break-word; }
 .modal-cat { font-weight: 600; margin-bottom: 8px; color: var(--accent-2); overflow-wrap: anywhere; word-break: break-word; }
 .modal-desc { margin: 8px 0; white-space: pre-wrap; color: var(--text); overflow-wrap: anywhere; word-break: break-word; }
-.modal-form { display: flex; flex-direction: column; gap: 12px; flex: 1; overflow-y: auto; min-height: 0; }
+.modal-form { display: flex; flex-direction: column; gap: 12px; flex: 1; overflow-y: auto; overflow-x: hidden; min-height: 0; }
 .form-field { display: flex; flex-direction: column; gap: 4px; }
 .form-field label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
 .form-field input, .form-field select, .form-field textarea { padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 13px; background: var(--panel); color: var(--text); font-family: inherit; transition: box-shadow 150ms, border-color 150ms; overflow-wrap: anywhere; word-break: break-word; }
@@ -158,8 +158,9 @@ body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; 
 .char-counter { text-align: right; }
 .btn-danger { border-color: #ff6b6b; color: #ff6b6b; background: transparent; }
 
-.form-row-datetime { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 8px; }
+.form-row-datetime { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .form-row-datetime-item { min-width: 0; }
+.form-row-datetime .picker-trigger { min-width: 0; width: 100%; padding: 6px 9px; gap: 6px; font-variant-numeric: tabular-nums; }
 @media (max-width: 480px) {
   .form-row-datetime { grid-template-columns: 1fr; }
   .form-row-datetime-item { width: 100%; }
@@ -312,12 +313,13 @@ body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; 
 .form-field .picker-trigger,
 .recurrence-row .picker-trigger {
   width: 100%;
+  min-width: 0;
 }
 .picker-trigger {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  padding: 7px 11px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
@@ -326,7 +328,7 @@ body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; 
   font-family: inherit;
   cursor: pointer;
   transition: border-color 150ms, box-shadow 150ms, opacity 150ms;
-  min-width: 160px;
+  min-width: 0;
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
@@ -442,59 +444,101 @@ body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; 
 .picker-today-btn:hover { border-color: var(--border-strong); background: var(--surface); }
 .picker-today-btn:focus { outline: none; border-color: var(--border-strong); box-shadow: 0 0 0 1px var(--accent), 0 0 8px rgba(139,123,255,.25); }
 
+.time-picker-popover {
+  width: 212px;
+  padding: 10px 10px 10px;
+  box-shadow: 0 12px 32px rgba(0,0,0,.45), 0 0 0 1px var(--border-strong);
+}
+.time-picker-popover .picker-popover-header {
+  margin-bottom: 6px;
+}
+.time-picker-popover .picker-popover-title {
+  font-size: 12.5px;
+  letter-spacing: 0;
+  color: var(--muted);
+}
 .time-picker-cols {
-  display: flex;
-  gap: 8px;
-  max-height: 240px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  height: 216px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  overflow: hidden;
 }
 .time-picker-col {
-  flex: 1;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
+.time-picker-col:first-child {
+  border-right: 1px solid var(--border);
+}
 .time-picker-col-label {
-  font-size: 11px;
+  font-size: 10.5px;
+  font-weight: 600;
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: .1em;
+  letter-spacing: .08em;
   text-align: center;
-  padding: 4px 0;
+  padding: 6px 0;
   border-bottom: 1px solid var(--border);
-  margin-bottom: 4px;
+  background: var(--surface);
+  flex-shrink: 0;
 }
 .time-picker-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 4px;
-  scrollbar-gutter: stable;
+  padding: 6px;
+  scrollbar-width: thin;
 }
+.time-picker-list::-webkit-scrollbar { width: 4px; }
+.time-picker-list::-webkit-scrollbar-track { background: transparent; }
+.time-picker-list::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; }
 .time-picker-item {
-  display: inline-flex;
+  flex-shrink: 0;
+  display: flex;
   align-items: center;
   justify-content: center;
-  height: 36px;
+  width: 100%;
+  height: 32px;
   border: none;
-  border-radius: var(--radius);
+  border-radius: 6px;
   background: transparent;
   color: var(--text);
   font-size: 13px;
-  font-family: inherit;
+  font-weight: 500;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: background 150ms, color 150ms;
+  transition: background 120ms, color 120ms;
 }
-.time-picker-item:hover { background: var(--panel); }
+.time-picker-item:hover { background: var(--panel-hover); }
 .time-picker-item.selected {
   background: var(--accent);
   color: #fff;
-  box-shadow: 0 0 0 1px var(--accent), 0 0 8px rgba(139,123,255,.3);
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(139,123,255,.35);
 }
-.time-picker-item:focus { outline: none; box-shadow: 0 0 0 1px var(--accent), 0 0 8px rgba(139,123,255,.25); }
+.time-picker-item:focus { outline: none; box-shadow: 0 0 0 2px rgba(139,123,255,.45); }
+.time-picker-popover .picker-popover-footer {
+  margin-top: 8px;
+  padding-top: 0;
+  border-top: none;
+}
+.time-picker-popover .picker-today-btn {
+  width: 100%;
+  padding: 6px 10px;
+  font-weight: 500;
+}
 
-.custom-select-wrapper .picker-trigger { min-width: 180px; }
+.custom-select-wrapper .picker-trigger { min-width: 0; }
 .custom-select-popover { min-width: 200px; }
 .custom-select-menu {
   display: flex;
@@ -531,7 +575,7 @@ body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; 
 .custom-select-item .cat-dot { flex-shrink: 0; }
 
 @media (max-width: 768px) {
-  .picker-trigger { min-width: 140px; }
+  .picker-trigger { min-width: 0; }
   .time-picker-cols { max-height: 200px; }
   .custom-select-menu { max-height: 200px; }
 }
