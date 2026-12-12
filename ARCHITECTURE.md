@@ -152,3 +152,11 @@ Migration: when schemaVersion increases, add a migrate() branch in store.js that
 - Modal: bottom sheet đáy màn hình (`left/right: 8px`, `max-height: 90dvh`), rộng tối đa 100% − 16px; popover chọn ngày/giờ căn giữa ngang, tối đa 100% − 16px.
 - Đơn vị: `#app-body` dùng `100dvh` thay `100vh`; thêm `<meta name="theme-color" content="#0b0a18">`.
 - Desktop (>768px): giữ nguyên bố cục flex và hành vi thu gọn sidebar qua `settings.sidebarCollapsed`.
+
+
+## Tính năng nâng cao (Stage 1–3)
+- **Sự kiện Cả ngày & Vắt qua nửa đêm / Nhiều ngày**: Event hỗ trợ tùy chọn `allDay: boolean` (mặc định `false`) và `endDate: "YYYY-MM-DD"` (`>= date`). Khi `endDate > date`, `expandEventInRange` tách sự kiện thành từng phân đoạn theo ngày (hỗ trợ cả ca đêm `end <= start` và lịch nhiều ngày); view Tuần/Ngày hiển thị thanh `.tg-allday-row` dính dưới header cho sự kiện cả ngày.
+- **Lặp Hàng năm & Theo số lần**: `recurrence.freq` hỗ trợ thêm `"yearly"` (dùng `Cal.date.addYears`, xử lý năm nhuận 29/02 → 28/02); `recurrence.count` (`1..999`) giới hạn chính xác số buổi xuất hiện. Sửa sự kiện lặp trong modal hỗ trợ chọn phạm vi (`occurrence` / `following` / `series`) và luôn giữ `exdates`.
+- **Chế độ Lịch trình (Agenda) & Tìm kiếm**: `settings.view` hỗ trợ thêm `"agenda"` (`Cal.views.renderAgenda`, 60 ngày tới). Ô `#search-input` lọc sự kiện trực tiếp và hiển thị qua `Cal.views.renderSearchResults`.
+- **Giao diện Sáng / Tối & Danh mục tùy chỉnh**: `settings.theme` (`"dark"` | `"light"`, gắn `data-theme` trên `<html>`). `settings.customCategories` lưu các danh mục tự tạo qua `Cal.store.getCategories()`, `addCategory()`, `deleteCategory()` (xóa danh mục tự tạo tự chuyển sự kiện liên quan về `"personal"`).
+- **Phím tắt & Kéo-thả nâng cao**: Phím tắt toàn cục `T`, `M`, `W`, `D`, `A`, `←/K`, `→/J`, `C`, `/`, `?` (kèm bảng hướng dẫn `Cal.modal.openShortcuts`). Kéo-thả di chuyển/đổi thời lượng ở Tuần/Ngày và kéo đổi ngày ở Tháng đều hiện toast **Hoàn tác**.

@@ -4,22 +4,42 @@
 
   const state = {
     currentDate: new Date(),
-    view: "month", // month|week|day
+    view: "month", // month|week|day|agenda
     hiddenCategories: [],
-    sidebarCollapsed: false
+    sidebarCollapsed: false,
+    theme: "dark",
+    searchQuery: ""
   };
 
   let updateHeaderAria = null; // gán trong init() (cần các phần tử header); renderAll gọi lại mỗi lần render
+
+  function applyTheme() {
+    document.documentElement.dataset.theme = state.theme === "light" ? "light" : "dark";
+    const btn = document.getElementById("btn-theme");
+    if (btn) {
+      const isLight = state.theme === "light";
+      btn.textContent = isLight ? "🌙" : "☀";
+      btn.title = isLight ? "Chuyển sang chế độ Tối" : "Chuyển sang chế độ Sáng";
+      btn.setAttribute("aria-label", btn.title);
+    }
+  }
 
   function syncFromStore() {
     const s = Cal.store.getSettings();
     state.hiddenCategories = s.hiddenCategories.slice();
     state.sidebarCollapsed = s.sidebarCollapsed;
-    state.view = ["month", "week", "day"].indexOf(s.view) !== -1 ? s.view : "month";
+    state.view = ["month", "week", "day", "agenda"].indexOf(s.view) !== -1 ? s.view : "month";
+    state.theme = s.theme === "light" ? "light" : "dark";
+    applyTheme();
   }
 
   function saveSettings() {
-    Cal.store.setSettings({ hiddenCategories: state.hiddenCategories, sidebarCollapsed: state.sidebarCollapsed, view: state.view });
+    Cal.store.setSettings({
+      hiddenCategories: state.hiddenCategories,
+      sidebarCollapsed: state.sidebarCollapsed,
+      view: state.view,
+      theme: state.theme
+    });
   }
 
   function setActiveViewButton() {
@@ -31,35 +51,74 @@
   function titleForView() {
     if (state.view === "month") return Cal.date.monthTitle(state.currentDate);
     if (state.view === "week") return Cal.date.weekRangeTitle(state.currentDate);
+    if (state.view === "agenda") return "Lịch trình · " + Cal.date.monthTitle(state.currentDate);
     return Cal.date.dayTitle(state.currentDate);
+  }
+
+  function searchEvents(query) {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const now = new Date();
+    const startISO = Cal.date.toISODate(Cal.date.addDays(now, -90));
+    const endISO = Cal.date.toISODate(Cal.date.addDays(now, 365));
+    const expanded = Cal.store.eventsInRange(startISO, endISO);
+    const seen = {};
+    const out = [];
+    expanded.forEach(function (ev) {
+      if ((ev.title && ev.title.toLowerCase().indexOf(q) !== -1) ||
+          (ev.description && ev.description.toLowerCase().indexOf(q) !== -1)) {
+        const key = (ev.masterId || ev.id) + "|" + ev.date;
+        if (!seen[key]) { seen[key] = true; out.push(ev); }
+      }
+    });
+    Cal.store.allEvents().forEach(function (ev) {
+      if ((ev.title && ev.title.toLowerCase().indexOf(q) !== -1) ||
+          (ev.description && ev.description.toLowerCase().indexOf(q) !== -1)) {
+        const key = ev.id + "|" + ev.date;
+        if (!seen[key]) { seen[key] = true; out.push(ev); }
+      }
+    });
+    out.sort(function (a, b) {
+      if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+      return (a.start || "").localeCompare(b.start || "");
+    });
+    return out;
   }
 
   function renderAll() {
     const container = document.getElementById("view-container");
-    let rangeStartISO, rangeEndISO;
-    if (state.view === "month") {
-      const year = state.currentDate.getFullYear();
-      const month = state.currentDate.getMonth();
-      const first = new Date(year, month, 1);
-      const start = Cal.date.startOfWeek(first);
-      rangeStartISO = Cal.date.toISODate(start);
-      rangeEndISO = Cal.date.toISODate(Cal.date.addDays(start, 41));
-    } else if (state.view === "week") {
-      const start = Cal.date.startOfWeek(state.currentDate);
-      rangeStartISO = Cal.date.toISODate(start);
-      rangeEndISO = Cal.date.toISODate(Cal.date.addDays(start, 6));
-    } else {
-      rangeStartISO = Cal.date.toISODate(state.currentDate);
-      rangeEndISO = rangeStartISO;
-    }
-    const events = Cal.store.eventsInRange(rangeStartISO, rangeEndISO);
-    const keepScroll = state.view === "week" || state.view === "day";
+    const keepScroll = !state.searchQuery && (state.view === "week" || state.view === "day");
     const bodyOld = document.querySelector(".tg-body");
     const savedScrollTop = keepScroll && bodyOld ? bodyOld.scrollTop : null;
+    if (state.searchQuery && state.searchQuery.trim()) {
+      Cal.views.renderSearchResults(container, state.searchQuery.trim(), searchEvents(state.searchQuery));
+    } else {
+      let rangeStartISO, rangeEndISO;
+      if (state.view === "month") {
+        const year = state.currentDate.getFullYear();
+        const month = state.currentDate.getMonth();
+        const first = new Date(year, month, 1);
+        const start = Cal.date.startOfWeek(first);
+        rangeStartISO = Cal.date.toISODate(start);
+        rangeEndISO = Cal.date.toISODate(Cal.date.addDays(start, 41));
+      } else if (state.view === "week") {
+        const start = Cal.date.startOfWeek(state.currentDate);
+        rangeStartISO = Cal.date.toISODate(start);
+        rangeEndISO = Cal.date.toISODate(Cal.date.addDays(start, 6));
+      } else if (state.view === "agenda") {
+        rangeStartISO = Cal.date.toISODate(state.currentDate);
+        rangeEndISO = Cal.date.toISODate(Cal.date.addDays(state.currentDate, 60));
+      } else {
+        rangeStartISO = Cal.date.toISODate(state.currentDate);
+        rangeEndISO = rangeStartISO;
+      }
+      const events = Cal.store.eventsInRange(rangeStartISO, rangeEndISO);
 
-    if (state.view === "month") Cal.views.renderMonth(container, state, events);
-    else if (state.view === "week") Cal.views.renderWeek(container, state, events);
-    else Cal.views.renderDay(container, state, events);
+      if (state.view === "month") Cal.views.renderMonth(container, state, events);
+      else if (state.view === "week") Cal.views.renderWeek(container, state, events);
+      else if (state.view === "agenda") Cal.views.renderAgenda(container, state, events);
+      else Cal.views.renderDay(container, state, events);
+    }
 
     const mini = document.getElementById("mini-cal");
     const miniFirst = new Date(state.currentDate.getFullYear(), state.currentDate.getMonth(), 1);
@@ -75,8 +134,10 @@
     // category checkboxes
     const cbContainer = document.getElementById("category-filters");
     cbContainer.innerHTML = "";
-    Cal.store.CATEGORIES.forEach(function (c) {
-      const count = Cal.store.allEvents().filter(function (e) { return e.categoryId === c.id; }).length;
+    const allCats = (typeof Cal.store.getCategories === "function") ? Cal.store.getCategories() : Cal.store.CATEGORIES;
+    const allEvs = Cal.store.allEvents();
+    allCats.forEach(function (c) {
+      const count = allEvs.filter(function (e) { return e.categoryId === c.id; }).length;
       const wrap = document.createElement("label");
       wrap.className = "cat-filter";
       if (state.hiddenCategories.indexOf(c.id) !== -1) wrap.classList.add("dimmed");
@@ -101,6 +162,21 @@
       cnt.className = "cat-count";
       cnt.textContent = count;
       wrap.appendChild(cb); wrap.appendChild(dot); wrap.appendChild(name); wrap.appendChild(cnt);
+      if (c.custom && !Cal.store.isReadOnly()) {
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "cat-del-btn";
+        del.textContent = "×";
+        del.title = "Xóa danh mục " + c.name;
+        del.setAttribute("aria-label", "Xóa danh mục " + c.name);
+        del.addEventListener("click", function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          Cal.store.deleteCategory(c.id);
+          if (Cal.toast) Cal.toast.show("Đã xóa danh mục “" + c.name + "”", { type: "info" });
+        });
+        wrap.appendChild(del);
+      }
       cbContainer.appendChild(wrap);
     });
 
@@ -153,6 +229,7 @@
   function stepView(delta) {
     if (state.view === "month") state.currentDate = monthStepDate(state.currentDate, delta);
     else if (state.view === "week") state.currentDate = Cal.date.addDays(state.currentDate, delta * 7);
+    else if (state.view === "agenda") state.currentDate = Cal.date.addDays(state.currentDate, delta * 14);
     else state.currentDate = Cal.date.addDays(state.currentDate, delta);
     renderAll();
   }
@@ -201,7 +278,8 @@
       const viewLabels = {
         month: { prev: "Tháng trước", next: "Tháng sau" },
         week: { prev: "Tuần trước", next: "Tuần sau" },
-        day: { prev: "Ngày trước", next: "Ngày sau" }
+        day: { prev: "Ngày trước", next: "Ngày sau" },
+        agenda: { prev: "14 ngày trước", next: "14 ngày sau" }
       };
       const labels = viewLabels[state.view] || viewLabels.month;
       btnPrev.setAttribute("aria-label", labels.prev);
@@ -242,6 +320,92 @@
     // export/import
     document.getElementById("btn-export").addEventListener("click", exportData);
     document.getElementById("btn-import").addEventListener("change", importData);
+
+    // Search input
+    const searchInput = document.getElementById("search-input");
+    if (searchInput) {
+      searchInput.addEventListener("input", function () {
+        state.searchQuery = searchInput.value;
+        renderAll();
+      });
+      searchInput.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") {
+          searchInput.value = "";
+          state.searchQuery = "";
+          searchInput.blur();
+          renderAll();
+        }
+      });
+    }
+
+    // Theme toggle (Light / Dark)
+    const btnTheme = document.getElementById("btn-theme");
+    if (btnTheme) {
+      btnTheme.addEventListener("click", function () {
+        state.theme = state.theme === "light" ? "dark" : "light";
+        applyTheme();
+        saveSettings();
+      });
+    }
+
+    // Keyboard shortcuts modal
+    const btnShortcuts = document.getElementById("btn-shortcuts");
+    if (btnShortcuts) {
+      btnShortcuts.addEventListener("click", function () {
+        if (Cal.modal && Cal.modal.openShortcuts) Cal.modal.openShortcuts();
+      });
+    }
+
+    // Add custom category button
+    const btnAddCat = document.getElementById("btn-add-category");
+    if (btnAddCat) {
+      btnAddCat.addEventListener("click", function () {
+        if (Cal.store.isReadOnly()) return;
+        if (Cal.modal && Cal.modal.openAddCategory) Cal.modal.openAddCategory();
+      });
+    }
+
+    // Global keyboard shortcuts (T, M, W, D, A, ArrowLeft/K, ArrowRight/J, C, /, ?)
+    document.addEventListener("keydown", function (e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target && e.target.isContentEditable)) return;
+      const modalRoot = document.getElementById("modal-root");
+      if (modalRoot && !modalRoot.classList.contains("hidden")) return;
+      const key = e.key;
+      const lower = key.toLowerCase();
+      if (lower === "t") {
+        e.preventDefault();
+        state.currentDate = new Date();
+        renderAll();
+      } else if (lower === "m" || lower === "w" || lower === "d" || lower === "a") {
+        e.preventDefault();
+        const map = { m: "month", w: "week", d: "day", a: "agenda" };
+        const prev = state.view;
+        state.view = map[lower];
+        saveSettings();
+        if (prev !== state.view && (state.view === "week" || state.view === "day")) scrollTo8();
+      } else if (key === "ArrowLeft" || lower === "k") {
+        e.preventDefault();
+        stepView(-1);
+      } else if (key === "ArrowRight" || lower === "j") {
+        e.preventDefault();
+        stepView(1);
+      } else if (lower === "c") {
+        if (Cal.store.isReadOnly()) return;
+        e.preventDefault();
+        Cal.modal.openNew({ date: Cal.date.toISODate(state.currentDate), start: "09:00", end: "10:00" });
+      } else if (key === "/") {
+        if (searchInput) {
+          e.preventDefault();
+          searchInput.focus();
+          searchInput.select();
+        }
+      } else if (key === "?") {
+        e.preventDefault();
+        if (Cal.modal && Cal.modal.openShortcuts) Cal.modal.openShortcuts();
+      }
+    });
 
     // view container clicks (delegation)
     const vc = document.getElementById("view-container");

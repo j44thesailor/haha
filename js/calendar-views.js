@@ -3,15 +3,18 @@
   const Cal = (window.Cal = window.Cal || {});
 
   const HOUR_HEIGHT = 48;
-  const CATEGORIES = Cal.store.CATEGORIES;
+
+  function getCats() {
+    return (Cal.store && typeof Cal.store.getCategories === "function") ? Cal.store.getCategories() : Cal.store.CATEGORIES;
+  }
 
   function catColor(id) {
-    const c = CATEGORIES.find(function (x) { return x.id === id; });
+    const c = getCats().find(function (x) { return x.id === id; });
     return c ? c.color : "#999";
   }
 
   function catName(id) {
-    const c = CATEGORIES.find(function (x) { return x.id === id; });
+    const c = getCats().find(function (x) { return x.id === id; });
     return c ? c.name : id;
   }
 
@@ -91,7 +94,7 @@
 
   function renderEmptyHint(container, state, visibleEvents) {
     if (visibleEvents.length > 0) return;
-    const allHidden = (state.hiddenCategories || []).length >= CATEGORIES.length;
+    const allHidden = (state.hiddenCategories || []).length >= getCats().length;
     const hint = document.createElement("div");
     hint.className = "empty-state-bar";
     hint.setAttribute("role", "status");
@@ -153,22 +156,29 @@
       const max = 3;
       dayEvents.slice(0, max).forEach(function (e) {
         const ev = document.createElement("div");
-        ev.className = "month-event";
-        ev.style.background = catColor(e.categoryId) + "24";
-        ev.style.borderLeftColor = catColor(e.categoryId);
-        const timeSpan = document.createElement("span");
-        timeSpan.className = "month-event-time";
-        timeSpan.textContent = e.start;
+        ev.className = "month-event" + (e.allDay ? " month-event-allday" : "");
+        const col = catColor(e.categoryId);
+        ev.style.background = e.allDay ? (col + "40") : (col + "24");
+        ev.style.borderLeftColor = col;
+        if (!e.allDay) {
+          const timeSpan = document.createElement("span");
+          timeSpan.className = "month-event-time";
+          timeSpan.textContent = e.start;
+          ev.appendChild(timeSpan);
+        }
         const titleSpan = document.createElement("span");
         titleSpan.className = "month-event-title";
         titleSpan.textContent = (e.recurrence ? "↻ " : "") + e.title;
-        ev.appendChild(timeSpan);
         ev.appendChild(titleSpan);
         ev.setAttribute("role", "button");
         ev.setAttribute("tabindex", "0");
         ev.setAttribute("aria-label", eventAriaLabel(e, e.isOccurrence === true ? e.date : null));
         ev.dataset.eventId = e.masterId || e.id;
+        ev.dataset.date = e.date;
         if (e.isOccurrence === true) ev.dataset.occDate = e.date;
+        if (!(Cal.store && typeof Cal.store.isReadOnly === "function" && Cal.store.isReadOnly())) {
+          ev.setAttribute("draggable", "true");
+        }
         list.appendChild(ev);
       });
       if (dayEvents.length > max) {
@@ -273,7 +283,10 @@
     container.innerHTML = "";
     const hidden = state.hiddenCategories || [];
     const visibleEvents = events.filter(function (e) { return hidden.indexOf(e.categoryId) === -1; });
-    const byDate = groupEventsByDate(visibleEvents);
+    const allDayEvents = visibleEvents.filter(function (e) { return e.allDay === true; });
+    const timedEvents = visibleEvents.filter(function (e) { return e.allDay !== true; });
+    const allDayByDate = groupEventsByDate(allDayEvents);
+    const byDate = groupEventsByDate(timedEvents);
     const today = new Date();
     const dates = [];
     if (mode === "day") {
@@ -304,6 +317,37 @@
       header.appendChild(h);
     });
     body.appendChild(header);
+
+    // hàng sự kiện Cả ngày (All-day) dính ngay dưới header nếu có
+    if (allDayEvents.length > 0) {
+      const adRow = document.createElement("div");
+      adRow.className = "tg-allday-row";
+      const adCorner = document.createElement("div");
+      adCorner.className = "tg-allday-corner";
+      adCorner.textContent = "Cả ngày";
+      adRow.appendChild(adCorner);
+      dates.forEach(function (d) {
+        const iso = Cal.date.toISODate(d);
+        const cell = document.createElement("div");
+        cell.className = "tg-allday-col";
+        (allDayByDate[iso] || []).forEach(function (e) {
+          const pill = document.createElement("div");
+          pill.className = "tg-allday-event";
+          const col = catColor(e.categoryId);
+          pill.style.background = col + "38";
+          pill.style.borderLeftColor = col;
+          pill.textContent = (e.recurrence ? "↻ " : "") + e.title;
+          pill.setAttribute("role", "button");
+          pill.setAttribute("tabindex", "0");
+          pill.setAttribute("aria-label", eventAriaLabel(e, e.isOccurrence === true ? e.date : null));
+          pill.dataset.eventId = e.masterId || e.id;
+          if (e.isOccurrence === true) pill.dataset.occDate = e.date;
+          cell.appendChild(pill);
+        });
+        adRow.appendChild(cell);
+      });
+      body.appendChild(adRow);
+    }
 
     // hàng lưới: cột giờ + các cột ngày
     const grid = document.createElement("div");
@@ -411,6 +455,139 @@
     container.appendChild(wrap);
   }
 
+  function renderAgenda(container, state, events) {
+    container.innerHTML = "";
+    const hidden = state.hiddenCategories || [];
+    const visibleEvents = events.filter(function (e) { return hidden.indexOf(e.categoryId) === -1; });
+    const wrap = document.createElement("div");
+    wrap.className = "agenda-view";
+    renderEmptyHint(wrap, state, visibleEvents);
+    if (visibleEvents.length === 0) {
+      container.appendChild(wrap);
+      return;
+    }
+    const byDate = groupEventsByDate(visibleEvents);
+    const sortedDates = Object.keys(byDate).sort();
+    const todayIso = Cal.date.toISODate(new Date());
+
+    sortedDates.forEach(function (iso) {
+      const d = Cal.date.parseISODate(iso);
+      const group = document.createElement("div");
+      group.className = "agenda-day" + (iso === todayIso ? " today" : "");
+      const head = document.createElement("div");
+      head.className = "agenda-day-head";
+      const label = (iso === todayIso ? "Hôm nay · " : "") + formatDateVN(d);
+      head.textContent = label;
+      group.appendChild(head);
+
+      const list = document.createElement("div");
+      list.className = "agenda-list";
+      byDate[iso].forEach(function (e) {
+        const item = document.createElement("div");
+        item.className = "agenda-item";
+        item.setAttribute("role", "button");
+        item.setAttribute("tabindex", "0");
+        item.dataset.eventId = e.masterId || e.id;
+        if (e.isOccurrence === true) item.dataset.occDate = e.date;
+        item.setAttribute("aria-label", eventAriaLabel(e, e.isOccurrence === true ? e.date : null));
+
+        const dot = document.createElement("span");
+        dot.className = "agenda-dot";
+        dot.style.background = catColor(e.categoryId);
+
+        const time = document.createElement("span");
+        time.className = "agenda-time";
+        time.textContent = e.allDay ? "Cả ngày" : (e.start + " – " + e.end);
+
+        const main = document.createElement("div");
+        main.className = "agenda-main";
+        const title = document.createElement("div");
+        title.className = "agenda-title";
+        title.textContent = (e.recurrence ? "↻ " : "") + e.title;
+        main.appendChild(title);
+        if (e.description) {
+          const desc = document.createElement("div");
+          desc.className = "agenda-desc";
+          desc.textContent = e.description;
+          main.appendChild(desc);
+        }
+
+        const badge = document.createElement("span");
+        badge.className = "agenda-cat";
+        badge.textContent = catName(e.categoryId);
+        badge.style.color = catColor(e.categoryId);
+
+        item.appendChild(dot);
+        item.appendChild(time);
+        item.appendChild(main);
+        item.appendChild(badge);
+        list.appendChild(item);
+      });
+      group.appendChild(list);
+      wrap.appendChild(group);
+    });
+    container.appendChild(wrap);
+  }
+
+  function renderSearchResults(container, query, events) {
+    container.innerHTML = "";
+    const wrap = document.createElement("div");
+    wrap.className = "agenda-view search-results";
+    const bar = document.createElement("div");
+    bar.className = "search-results-bar";
+    bar.textContent = "Kết quả tìm kiếm cho “" + query + "”: " + events.length + " sự kiện";
+    wrap.appendChild(bar);
+    if (events.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty-state-bar";
+      empty.textContent = "Không tìm thấy sự kiện nào khớp với từ khóa của bạn.";
+      wrap.appendChild(empty);
+      container.appendChild(wrap);
+      return;
+    }
+    const list = document.createElement("div");
+    list.className = "agenda-list";
+    events.forEach(function (e) {
+      const item = document.createElement("div");
+      item.className = "agenda-item";
+      item.setAttribute("role", "button");
+      item.setAttribute("tabindex", "0");
+      item.dataset.eventId = e.masterId || e.id;
+      if (e.isOccurrence === true) item.dataset.occDate = e.date;
+      const dot = document.createElement("span");
+      dot.className = "agenda-dot";
+      dot.style.background = catColor(e.categoryId);
+      const time = document.createElement("span");
+      time.className = "agenda-time";
+      const d = Cal.date.parseISODate(e.date);
+      const dateStr = d ? new Intl.DateTimeFormat("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" }).format(d) : e.date;
+      time.textContent = dateStr + " · " + (e.allDay ? "Cả ngày" : (e.start + " – " + e.end));
+      const main = document.createElement("div");
+      main.className = "agenda-main";
+      const title = document.createElement("div");
+      title.className = "agenda-title";
+      title.textContent = (e.recurrence ? "↻ " : "") + e.title;
+      main.appendChild(title);
+      if (e.description) {
+        const desc = document.createElement("div");
+        desc.className = "agenda-desc";
+        desc.textContent = e.description;
+        main.appendChild(desc);
+      }
+      const badge = document.createElement("span");
+      badge.className = "agenda-cat";
+      badge.textContent = catName(e.categoryId);
+      badge.style.color = catColor(e.categoryId);
+      item.appendChild(dot);
+      item.appendChild(time);
+      item.appendChild(main);
+      item.appendChild(badge);
+      list.appendChild(item);
+    });
+    wrap.appendChild(list);
+    container.appendChild(wrap);
+  }
+
   function renderWeek(container, state, events) { renderTimeGrid(container, state, events, "week"); }
   function renderDay(container, state, events) { renderTimeGrid(container, state, events, "day"); }
 
@@ -418,6 +595,8 @@
     renderMonth: renderMonth,
     renderWeek: renderWeek,
     renderDay: renderDay,
+    renderAgenda: renderAgenda,
+    renderSearchResults: renderSearchResults,
     renderMiniCal: renderMiniCal,
     layoutOverlaps: layoutOverlaps,
     HOUR_HEIGHT: HOUR_HEIGHT

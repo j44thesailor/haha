@@ -23,10 +23,39 @@ let pristineSeed = false; // true khi dữ liệu chỉ là sự kiện mẫu do
   function backupKey(){return BACKUP_PREFIX + Date.now() + "-" + (++backupCounter);}
   function pruneBackups(){const keys=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf(BACKUP_PREFIX)===0)keys.push(k);}keys.sort();while(keys.length>3){localStorage.removeItem(keys.shift());}}
   function backupRaw(raw){try{const k=backupKey();localStorage.setItem(k,raw);pruneBackups();return k;}catch(e){return null;}}
-  function normalizeSettings(s){if(!s||typeof s!=="object")s={};if(!Array.isArray(s.hiddenCategories))s.hiddenCategories=[];if(typeof s.sidebarCollapsed!=="boolean")s.sidebarCollapsed=false;if(["month","week","day"].indexOf(s.view)===-1)s.view="month";return s;}
+  const VALID_VIEWS = ["month", "week", "day", "agenda"];
+  function normalizeCustomCategories(arr) {
+    if (!Array.isArray(arr)) return [];
+    const seen = {};
+    CATEGORIES.forEach(function (c) { seen[c.id] = true; });
+    const out = [];
+    arr.forEach(function (c) {
+      if (!c || typeof c !== "object") return;
+      const id = typeof c.id === "string" ? c.id.trim() : "";
+      const name = typeof c.name === "string" ? c.name.trim().slice(0, 32) : "";
+      const color = typeof c.color === "string" && /^#[0-9a-fA-F]{6}$/.test(c.color) ? c.color : "";
+      if (!id || !name || !color || seen[id]) return;
+      seen[id] = true;
+      out.push({ id: id, name: name, color: color, custom: true });
+    });
+    return out;
+  }
+  function normalizeSettings(s){
+    if(!s||typeof s!=="object")s={};
+    if(!Array.isArray(s.hiddenCategories))s.hiddenCategories=[];
+    if(typeof s.sidebarCollapsed!=="boolean")s.sidebarCollapsed=false;
+    if(VALID_VIEWS.indexOf(s.view)===-1)s.view="month";
+    if(s.theme!=="light" && s.theme!=="dark")s.theme="dark";
+    s.customCategories = normalizeCustomCategories(s.customCategories);
+    return s;
+  }
+  function getCategories() {
+    const custom = (state && state.settings && Array.isArray(state.settings.customCategories)) ? state.settings.customCategories : [];
+    return CATEGORIES.concat(custom);
+  }
   function filterEvents(parsed){const events=Array.isArray(parsed.events)?parsed.events:[];const valid=[];let dropped=0;events.forEach(function(e){const copy=(e&&typeof e==="object")?Object.assign({},e):e;if(typeof copy.description!=="string")copy.description="";if(typeof copy.createdAt!=="number")copy.createdAt=Date.now();if(typeof copy.updatedAt!=="number")copy.updatedAt=Date.now();if(validateEvent(copy))valid.push(copy);else dropped++;});return {events:valid,dropped:dropped};}
 
-let state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false, view: "month" } };
+let state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false, view: "month", theme: "dark", customCategories: [] } };
 const subscribers = [];
 
 function snapshotState() { return JSON.parse(JSON.stringify(state)); }
@@ -127,8 +156,11 @@ function restoreSettings(snap) { state.settings = snap; }
   function validateRecurrence(r, baseDate) {
     if (r == null) return true;
     if (!r || typeof r !== "object") return false;
-    if (!["daily", "weekly", "monthly"].includes(r.freq)) return false;
+    if (!["daily", "weekly", "monthly", "yearly"].includes(r.freq)) return false;
     if (!Number.isInteger(r.interval) || r.interval < 1 || r.interval > 365) return false;
+    if (r.count != null) {
+      if (!Number.isInteger(r.count) || r.count < 1 || r.count > 999) return false;
+    }
     if (r.until != null && r.until !== "") {
       var ud = Cal.date.parseISODate(r.until);
       var bd = Cal.date.parseISODate(baseDate);
@@ -156,11 +188,19 @@ function restoreSettings(snap) { state.settings = snap; }
     const trimmedTitle = e.title.trim();
     if (trimmedTitle.length === 0) return false;
     if (e.title.length > 120) return false;
-    if (!Cal.date.parseISODate(e.date)) return false;
+    const startD = Cal.date.parseISODate(e.date);
+    if (!startD) return false;
+    const isAllDay = e.allDay === true;
+    let isMultiDay = false;
+    if (e.endDate != null && e.endDate !== "") {
+      const endD = Cal.date.parseISODate(e.endDate);
+      if (!endD || endD.getTime() < startD.getTime()) return false;
+      isMultiDay = endD.getTime() > startD.getTime();
+    }
     if (Cal.date.parseTime(e.start) === null) return false;
     if (Cal.date.parseTime(e.end) === null) return false;
-    if (Cal.date.parseTime(e.end) <= Cal.date.parseTime(e.start)) return false;
-    if (!CATEGORIES.some(function (c) { return c.id === e.categoryId; })) return false;
+    if (!isAllDay && !isMultiDay && Cal.date.parseTime(e.end) <= Cal.date.parseTime(e.start)) return false;
+    if (!getCategories().some(function (c) { return c.id === e.categoryId; })) return false;
     if (typeof e.description !== "string") return false;
     if (e.description.length > 2000) return false;
     if (typeof e.createdAt !== "number") return false;
@@ -181,6 +221,36 @@ function restoreSettings(snap) { state.settings = snap; }
 
   function expandEventInRange(ev, startISO, endISO) {
     if (!ev.recurrence) {
+      if (ev.endDate && ev.endDate > ev.date) {
+        if (ev.endDate < startISO || ev.date > endISO) return [];
+        const baseD = Cal.date.parseISODate(ev.date);
+        const endDateObj = Cal.date.parseISODate(ev.endDate);
+        const rangeStartD = Cal.date.parseISODate(startISO);
+        const rangeEndD = Cal.date.parseISODate(endISO);
+        const spanDays = Math.min(366, Cal.date.daysBetween(baseD, endDateObj));
+        const segments = [];
+        for (let i = 0; i <= spanDays; i++) {
+          const cur = Cal.date.addDays(baseD, i);
+          if (cur < rangeStartD || cur > rangeEndD) continue;
+          const iso = Cal.date.toISODate(cur);
+          const isFirst = i === 0;
+          const isLast = i === spanDays;
+          const segAllDay = ev.allDay === true || (!isFirst && !isLast);
+          const segStart = segAllDay ? "00:00" : (isFirst ? ev.start : "00:00");
+          const segEnd = segAllDay ? "23:59" : (isLast ? ev.end : "23:59");
+          segments.push(Object.assign({}, ev, {
+            date: iso,
+            start: segStart,
+            end: segEnd,
+            allDay: segAllDay,
+            masterId: ev.id,
+            origDate: ev.date,
+            origEndDate: ev.endDate,
+            isMultiDaySegment: true
+          }));
+        }
+        return segments;
+      }
       return (ev.date >= startISO && ev.date <= endISO) ? [ev] : [];
     }
     const r = ev.recurrence;
@@ -193,8 +263,11 @@ function restoreSettings(snap) { state.settings = snap; }
     const endD = Cal.date.parseISODate(endISO);
     const base = Cal.date.parseISODate(ev.date);
     const untilD = r.until ? Cal.date.parseISODate(r.until) : null;
+    const maxCount = (Number.isInteger(r.count) && r.count > 0) ? r.count : null;
+    let totalGenerated = 0;
 
     function emit(d) {
+      totalGenerated++;
       const iso = Cal.date.toISODate(d);
       if (d >= startD && d <= endD && !exdates[iso]) {
         out.push(Object.assign({}, ev, { date: iso, masterId: ev.id, isOccurrence: true }));
@@ -204,10 +277,11 @@ function restoreSettings(snap) { state.settings = snap; }
     if (r.freq === "weekly" && Array.isArray(r.byWeekdays) && r.byWeekdays.length > 0) {
       const uniqueWeekdays = [];
       r.byWeekdays.forEach(function (w) { if (uniqueWeekdays.indexOf(w) === -1) uniqueWeekdays.push(w); });
+      uniqueWeekdays.sort(function (a, b) { return (a === 0 ? 7 : a) - (b === 0 ? 7 : b); });
       const weekStart = Cal.date.startOfWeek(base);
       const startWeek = Cal.date.startOfWeek(startD);
       const weeksBetween = Cal.date.daysBetween(weekStart, startWeek) / 7;
-      let w = Math.max(0, Math.floor(weeksBetween / r.interval) - 1);
+      let w = maxCount ? 0 : Math.max(0, Math.floor(weeksBetween / r.interval) - 1);
       let steps = 0;
       for (;; w++) {
         if (steps++ > SAFE_STEPS) break;
@@ -219,13 +293,22 @@ function restoreSettings(snap) { state.settings = snap; }
           const cand = Cal.date.addDays(ws, pos);
           if (cand < base) continue;
           if (untilD && cand > untilD) continue;
-          if (cand > endD) continue;
+          if (maxCount && totalGenerated >= maxCount) return out;
+          if (cand > endD) {
+            if (maxCount) return out;
+            continue;
+          }
           emit(cand);
         }
       }
     } else {
       let k;
-      if (r.freq === "monthly") {
+      if (maxCount) {
+        k = 0;
+      } else if (r.freq === "yearly") {
+        const yearsBetween = startD.getFullYear() - base.getFullYear();
+        k = Math.max(0, Math.floor(yearsBetween / r.interval) - 1);
+      } else if (r.freq === "monthly") {
         const monthsBetween = (startD.getFullYear() - base.getFullYear()) * 12 + (startD.getMonth() - base.getMonth());
         k = Math.max(0, Math.floor(monthsBetween / r.interval) - 1);
       } else {
@@ -235,9 +318,11 @@ function restoreSettings(snap) { state.settings = snap; }
       let steps = 0;
       for (;; k++) {
         if (steps++ > SAFE_STEPS) break;
+        if (maxCount && totalGenerated >= maxCount) break;
         let cur;
         if (r.freq === "daily") cur = Cal.date.addDays(base, k * r.interval);
         else if (r.freq === "monthly") cur = Cal.date.addMonths(base, k * r.interval);
+        else if (r.freq === "yearly") cur = Cal.date.addYears(base, k * r.interval);
         else cur = Cal.date.addDays(base, k * r.interval * 7);
         if (untilD && cur > untilD) break;
         if (cur > endD) break;
@@ -315,18 +400,22 @@ function restoreSettings(snap) { state.settings = snap; }
     if (rec && Array.isArray(rec.byWeekdays)) {
       rec = Object.assign({}, rec, { byWeekdays: rec.byWeekdays.filter(function (v, i, a) { return a.indexOf(v) === i; }) });
     }
+    const isAllDay = data.allDay === true;
+    const endDate = (data.endDate && data.endDate !== data.date) ? data.endDate : null;
     const ev = {
       id: (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : "id-" + Math.random().toString(36).slice(2),
       title: String(data.title || "").trim(),
       date: data.date,
-      start: data.start,
-      end: data.end,
+      start: isAllDay ? (data.start || "00:00") : data.start,
+      end: isAllDay ? (data.end || "23:59") : data.end,
       categoryId: data.categoryId,
       description: String(data.description || ""),
       recurrence: rec,
       createdAt: Date.now(),
       updatedAt: Date.now()
     };
+    if (isAllDay) ev.allDay = true;
+    if (endDate) ev.endDate = endDate;
     if (!validateEvent(ev)) return null;
     const snap = snapshotState();
     state.events.push(ev);
@@ -344,6 +433,14 @@ function restoreSettings(snap) { state.settings = snap; }
     const copy = Object.assign({}, ev);
     if (data.title !== undefined) copy.title = String(data.title).trim();
     if (data.date !== undefined) copy.date = data.date;
+    if (data.allDay !== undefined) {
+      if (data.allDay) copy.allDay = true;
+      else delete copy.allDay;
+    }
+    if (data.endDate !== undefined) {
+      if (data.endDate && data.endDate !== copy.date) copy.endDate = data.endDate;
+      else delete copy.endDate;
+    }
     if (data.start !== undefined) copy.start = data.start;
     if (data.end !== undefined) copy.end = data.end;
     if (data.categoryId !== undefined) copy.categoryId = data.categoryId;
@@ -398,9 +495,43 @@ function restoreSettings(snap) { state.settings = snap; }
     const snap = snapshotSettings();
     if (partial.hiddenCategories !== undefined) state.settings.hiddenCategories = Array.isArray(partial.hiddenCategories) ? partial.hiddenCategories.slice() : state.settings.hiddenCategories;
     if (partial.sidebarCollapsed !== undefined) state.settings.sidebarCollapsed = !!partial.sidebarCollapsed;
-    if (partial.view !== undefined && ["month","week","day"].indexOf(partial.view) !== -1) state.settings.view = partial.view;
+    if (partial.view !== undefined && VALID_VIEWS.indexOf(partial.view) !== -1) state.settings.view = partial.view;
+    if (partial.theme !== undefined && (partial.theme === "dark" || partial.theme === "light")) state.settings.theme = partial.theme;
+    if (partial.customCategories !== undefined) state.settings.customCategories = normalizeCustomCategories(partial.customCategories);
     if (!save()) { restoreSettings(snap); return; }
     notify();
+  }
+
+  function addCategory(cat) {
+    if (readOnly) { saveError = true; return null; }
+    if (!cat || typeof cat !== "object") return null;
+    const name = String(cat.name || "").trim().slice(0, 32);
+    const color = typeof cat.color === "string" && /^#[0-9a-fA-F]{6}$/.test(cat.color) ? cat.color : "#c084fc";
+    if (!name) return null;
+    const id = "cat-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
+    const snap = snapshotSettings();
+    if (!Array.isArray(state.settings.customCategories)) state.settings.customCategories = [];
+    const created = { id: id, name: name, color: color, custom: true };
+    state.settings.customCategories.push(created);
+    if (!save()) { restoreSettings(snap); return null; }
+    notify();
+    return created;
+  }
+
+  function deleteCategory(id) {
+    if (readOnly) { saveError = true; return false; }
+    if (CATEGORIES.some(function (c) { return c.id === id; })) return false;
+    const list = state.settings.customCategories || [];
+    if (!list.some(function (c) { return c.id === id; })) return false;
+    const snap = snapshotState();
+    state.settings.customCategories = list.filter(function (c) { return c.id !== id; });
+    state.settings.hiddenCategories = (state.settings.hiddenCategories || []).filter(function (x) { return x !== id; });
+    state.events.forEach(function (ev) {
+      if (ev.categoryId === id) { ev.categoryId = "personal"; ev.updatedAt = Date.now(); }
+    });
+    if (!save()) { restoreState(snap); return false; }
+    notify();
+    return true;
   }
   function reload() {
     const loaded = load();
@@ -557,7 +688,7 @@ function restoreSettings(snap) { state.settings = snap; }
     return { events: order.map(function (id) { return byId[id]; }), skipped: skipped, duplicates: duplicates };
   }
   function cleanHidden(arr) {
-    return arr.filter(function (id) { return typeof id === "string" && CATEGORIES.some(function (c) { return c.id === id; }); });
+    return arr.filter(function (id) { return typeof id === "string" && getCategories().some(function (c) { return c.id === id; }); });
   }
 
   // Dữ liệu được phép đẩy lên đám mây: CHỈ events hợp lệ + cài đặt không phụ thuộc thiết bị (hiddenCategories).
@@ -609,6 +740,9 @@ function restoreSettings(snap) { state.settings = snap; }
 
   Cal.store = {
     CATEGORIES: CATEGORIES,
+    getCategories: getCategories,
+    addCategory: addCategory,
+    deleteCategory: deleteCategory,
     init: init,
     allEvents: allEvents,
     eventsForDate: eventsForDate,

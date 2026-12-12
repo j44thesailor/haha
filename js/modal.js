@@ -136,19 +136,26 @@
     return Cal.date.pad(d.getDate()) + "/" + Cal.date.pad(d.getMonth() + 1) + "/" + d.getFullYear();
   }
 
+  function getCats() {
+    return (Cal.store && typeof Cal.store.getCategories === "function") ? Cal.store.getCategories() : Cal.store.CATEGORIES;
+  }
+
   function describeRecurrence(r) {
     if (!r) return "";
-    var unit = r.freq === "daily" ? "ngày" : r.freq === "weekly" ? "tuần" : "tháng";
+    var unit = r.freq === "daily" ? "ngày" : r.freq === "weekly" ? "tuần" : r.freq === "yearly" ? "năm" : "tháng";
     var text;
     if (r.freq === "weekly" && Array.isArray(r.byWeekdays) && r.byWeekdays.length > 0) {
       var days = WEEKDAY_ORDER.filter(function (d) { return r.byWeekdays.indexOf(d) !== -1; })
         .map(function (d) { return WEEKDAY_NAMES[d]; });
       var head = r.interval === 1 ? "hàng tuần" : "mỗi " + r.interval + " tuần";
       text = "↻ Lặp " + head + " (" + days.join(", ") + ")";
+    } else if (r.interval === 1 && r.freq === "yearly") {
+      text = "↻ Lặp hàng năm";
     } else {
       text = "↻ Lặp mỗi " + r.interval + " " + unit;
     }
     if (r.until) text += ", đến " + formatDateShort(r.until);
+    else if (r.count) text += ", " + r.count + " lần";
     return text;
   }
 
@@ -173,7 +180,16 @@
     const shownDate = currentOccDate || ev.date;
     const meta = document.createElement("div");
     meta.className = "modal-meta";
-    meta.textContent = formatDateVN(shownDate) + "  " + ev.start + " – " + ev.end + " (" + formatDuration(ev.start, ev.end) + ")";
+    const hasEndDate = ev.endDate && ev.endDate > ev.date;
+    if (ev.allDay) {
+      meta.textContent = hasEndDate
+        ? (formatDateVN(shownDate) + " → " + formatDateVN(ev.endDate) + " · Cả ngày")
+        : (formatDateVN(shownDate) + " · Cả ngày");
+    } else if (hasEndDate) {
+      meta.textContent = formatDateVN(shownDate) + " " + ev.start + " → " + formatDateVN(ev.endDate) + " " + ev.end;
+    } else {
+      meta.textContent = formatDateVN(shownDate) + "  " + ev.start + " – " + ev.end + " (" + formatDuration(ev.start, ev.end) + ")";
+    }
     box.appendChild(meta);
 
     if (ev.recurrence) {
@@ -185,7 +201,7 @@
 
     const cat = document.createElement("div");
     cat.className = "modal-cat";
-    const c = Cal.store.CATEGORIES.find(function (x) { return x.id === ev.categoryId; });
+    const c = getCats().find(function (x) { return x.id === ev.categoryId; });
     const dot = document.createElement("span");
     dot.className = "cat-dot";
     if (c) {
@@ -400,6 +416,19 @@
       updateCharCounter(titleInput, "modal-title-counter", MAX_TITLE_LENGTH);
     });
 
+    // Tùy chọn Cả ngày & Ngày kết thúc (hỗ trợ sự kiện cả ngày, vắt qua nửa đêm, nhiều ngày)
+    const allDayRow = document.createElement("label");
+    allDayRow.className = "allday-toggle";
+    const allDayCb = document.createElement("input");
+    allDayCb.type = "checkbox";
+    allDayCb.id = "modal-allday-input";
+    allDayCb.checked = draft.allDay === true;
+    const allDayTxt = document.createElement("span");
+    allDayTxt.textContent = "Sự kiện cả ngày";
+    allDayRow.appendChild(allDayCb);
+    allDayRow.appendChild(allDayTxt);
+    form.appendChild(allDayRow);
+
     const dateTimeRow = document.createElement("div");
     dateTimeRow.className = "form-row-datetime";
 
@@ -417,7 +446,7 @@
     const startPicker = Cal.pickers.createTimePicker({
       id: "modal-start-input",
       name: "start",
-      value: draft.start,
+      value: draft.start || "09:00",
       ariaDescribedBy: "modal-start-error",
       ariaRequired: true
     });
@@ -428,7 +457,7 @@
     const endPicker = Cal.pickers.createTimePicker({
       id: "modal-end-input",
       name: "end",
-      value: draft.end,
+      value: draft.end || "10:00",
       ariaDescribedBy: "modal-end-error",
       ariaRequired: true
     });
@@ -437,6 +466,33 @@
     dateTimeRow.appendChild(endRow);
 
     form.appendChild(dateTimeRow);
+
+    const endDatePicker = Cal.pickers.createDatePicker({
+      id: "modal-enddate-input",
+      name: "endDate",
+      value: draft.endDate || draft.date,
+      ariaDescribedBy: "modal-enddate-error",
+      ariaRequired: false
+    });
+    const endDateRow = createPickerField("Ngày kết thúc (nếu nhiều ngày / qua đêm)", endDatePicker, "modal-enddate-error");
+    form.appendChild(endDateRow);
+
+    let userEditedEndDate = !!(draft.endDate && draft.endDate !== draft.date);
+    datePicker.addEventListener("change", function () {
+      if (!userEditedEndDate) endDatePicker.value = datePicker.value;
+    });
+    endDatePicker.addEventListener("change", function () {
+      userEditedEndDate = endDatePicker.value !== datePicker.value;
+    });
+
+    function syncAllDayUI() {
+      const isAll = allDayCb.checked;
+      startRow.style.display = isAll ? "none" : "";
+      endRow.style.display = isAll ? "none" : "";
+      if (box.isConnected) setupFocusTrap(box);
+    }
+    allDayCb.addEventListener("change", syncAllDayUI);
+    syncAllDayUI();
 
     let userEditedEnd = false;
     const originalDuration = Cal.date.parseTime(draft.end) - Cal.date.parseTime(draft.start);
@@ -459,7 +515,7 @@
     const catPicker = Cal.pickers.createSelect({
       id: "modal-category-input",
       name: "categoryId",
-      options: Cal.store.CATEGORIES.map(function (c) { return { value: c.id, label: c.name, color: c.color }; }),
+      options: getCats().map(function (c) { return { value: c.id, label: c.name, color: c.color }; }),
       value: draft.categoryId,
       ariaDescribedBy: "modal-category-error",
       ariaRequired: true
@@ -521,7 +577,8 @@
         { value: "none", label: "Không lặp" },
         { value: "daily", label: "Hàng ngày" },
         { value: "weekly", label: "Hàng tuần" },
-        { value: "monthly", label: "Hàng tháng" }
+        { value: "monthly", label: "Hàng tháng" },
+        { value: "yearly", label: "Hàng năm" }
       ],
       value: existingRec ? existingRec.freq : "none",
       ariaDescribedBy: "",
@@ -590,9 +647,10 @@
       name: "recurrenceUntil",
       options: [
         { value: "never", label: "Không bao giờ" },
-        { value: "until", label: "Vào ngày" }
+        { value: "until", label: "Vào ngày" },
+        { value: "count", label: "Sau số lần" }
       ],
-      value: (existingRec && existingRec.until) ? "until" : "never",
+      value: (existingRec && existingRec.until) ? "until" : ((existingRec && existingRec.count) ? "count" : "never"),
       ariaDescribedBy: "",
       ariaRequired: false
     });
@@ -619,6 +677,24 @@
     untilDateRow.className = "recurrence-row";
     untilDateRow.appendChild(untilDatePicker.element);
     recBox.appendChild(untilDateRow);
+
+    const countRow = document.createElement("div");
+    countRow.className = "recurrence-row";
+    const countInput = document.createElement("input");
+    countInput.type = "number";
+    countInput.id = "modal-recurrence-count";
+    countInput.name = "recurrenceCount";
+    countInput.min = "1";
+    countInput.max = "999";
+    countInput.value = String((existingRec && existingRec.count) || 10);
+    countInput.className = "recurrence-interval";
+    const countUnit = document.createElement("span");
+    countUnit.className = "recurrence-unit";
+    countUnit.textContent = "lần";
+    countRow.appendChild(countInput);
+    countRow.appendChild(countUnit);
+    recBox.appendChild(countRow);
+
     const untilErr = document.createElement("div");
     untilErr.className = "form-error";
     untilErr.id = "modal-recurrence-until-error";
@@ -635,11 +711,13 @@
         return;
       }
       recBox.style.display = "block";
-      unitLabel.textContent = freq === "daily" ? "ngày" : freq === "weekly" ? "tuần" : "tháng";
+      unitLabel.textContent = freq === "daily" ? "ngày" : freq === "weekly" ? "tuần" : freq === "yearly" ? "năm" : "tháng";
       weekdayWrap.style.display = freq === "weekly" ? "flex" : "none";
       const showUntilDate = untilPicker.value === "until";
+      const showCount = untilPicker.value === "count";
       untilDateRow.style.display = showUntilDate ? "flex" : "none";
-      if (!showUntilDate) untilErr.textContent = "";
+      countRow.style.display = showCount ? "flex" : "none";
+      if (!showUntilDate && !showCount) untilErr.textContent = "";
       if (box.isConnected) setupFocusTrap(box);
     }
     recPicker.addEventListener("change", updateRecurrenceUI);
@@ -697,8 +775,11 @@
 
       const title = titleInput.value.trim();
       const date = datePicker.value;
-      const start = startPicker.value;
-      const end = endPicker.value;
+      const isAllDay = allDayCb.checked;
+      const endDateRaw = endDatePicker.value;
+      const endDate = (endDateRaw && endDateRaw !== date) ? endDateRaw : null;
+      const start = isAllDay ? "00:00" : startPicker.value;
+      const end = isAllDay ? "23:59" : endPicker.value;
       const categoryId = catPicker.value;
       const description = descInput.value;
       let ok = true;
@@ -720,31 +801,46 @@
         firstErrorInput = titleInput;
       }
 
-      const sMin = Cal.date.parseTime(start);
-      const eMin = Cal.date.parseTime(end);
-      if (sMin === null) {
-        document.getElementById("modal-start-error").textContent = "Giờ bắt đầu không hợp lệ";
-        startPicker.trigger.setAttribute("aria-invalid", "true");
-        ok = false;
-        if (!firstErrorInput) firstErrorInput = startPicker.trigger;
-      }
-      if (eMin === null) {
-        document.getElementById("modal-end-error").textContent = "Giờ kết thúc không hợp lệ";
-        endPicker.trigger.setAttribute("aria-invalid", "true");
-        ok = false;
-        if (!firstErrorInput) firstErrorInput = endPicker.trigger;
-      }
-      if (sMin !== null && eMin !== null && eMin <= sMin) {
-        document.getElementById("modal-end-error").textContent = "Giờ kết thúc phải sau giờ bắt đầu";
-        endPicker.trigger.setAttribute("aria-invalid", "true");
-        ok = false;
-        if (!firstErrorInput) firstErrorInput = endPicker.trigger;
-      }
-      if (!Cal.date.parseISODate(date)) {
+      const baseDateObj = Cal.date.parseISODate(date);
+      if (!baseDateObj) {
         document.getElementById("modal-date-error").textContent = "Ngày không hợp lệ";
         datePicker.trigger.setAttribute("aria-invalid", "true");
         ok = false;
         if (!firstErrorInput) firstErrorInput = datePicker.trigger;
+      }
+      let isMultiDay = false;
+      if (endDate) {
+        const endDateObj = Cal.date.parseISODate(endDate);
+        if (!endDateObj || (baseDateObj && endDateObj.getTime() < baseDateObj.getTime())) {
+          document.getElementById("modal-enddate-error").textContent = "Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu";
+          endDatePicker.trigger.setAttribute("aria-invalid", "true");
+          ok = false;
+          if (!firstErrorInput) firstErrorInput = endDatePicker.trigger;
+        } else {
+          isMultiDay = true;
+        }
+      }
+      if (!isAllDay) {
+        const sMin = Cal.date.parseTime(start);
+        const eMin = Cal.date.parseTime(end);
+        if (sMin === null) {
+          document.getElementById("modal-start-error").textContent = "Giờ bắt đầu không hợp lệ";
+          startPicker.trigger.setAttribute("aria-invalid", "true");
+          ok = false;
+          if (!firstErrorInput) firstErrorInput = startPicker.trigger;
+        }
+        if (eMin === null) {
+          document.getElementById("modal-end-error").textContent = "Giờ kết thúc không hợp lệ";
+          endPicker.trigger.setAttribute("aria-invalid", "true");
+          ok = false;
+          if (!firstErrorInput) firstErrorInput = endPicker.trigger;
+        }
+        if (sMin !== null && eMin !== null && !isMultiDay && eMin <= sMin) {
+          document.getElementById("modal-end-error").textContent = "Giờ kết thúc phải sau giờ bắt đầu";
+          endPicker.trigger.setAttribute("aria-invalid", "true");
+          ok = false;
+          if (!firstErrorInput) firstErrorInput = endPicker.trigger;
+        }
       }
       if (description.length > MAX_DESC_LENGTH) {
         document.getElementById(descErrId).textContent = "Mô tả tối đa " + MAX_DESC_LENGTH + " ký tự";
@@ -775,19 +871,29 @@
         if (untilPicker.value === "until") {
           const ud = untilDatePicker.value;
           const udDate = Cal.date.parseISODate(ud);
-          const baseDate = Cal.date.parseISODate(date);
           if (!udDate) {
             untilErr.textContent = "Ngày kết thúc không hợp lệ";
             untilDatePicker.trigger.setAttribute("aria-invalid", "true");
             ok = false;
             if (!firstErrorInput) firstErrorInput = untilDatePicker.trigger;
-          } else if (baseDate && udDate.getTime() < baseDate.getTime()) {
+          } else if (baseDateObj && udDate.getTime() < baseDateObj.getTime()) {
             untilErr.textContent = "Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu";
             untilDatePicker.trigger.setAttribute("aria-invalid", "true");
             ok = false;
             if (!firstErrorInput) firstErrorInput = untilDatePicker.trigger;
           } else {
             recurrence.until = ud;
+          }
+        } else if (untilPicker.value === "count") {
+          const cnt = parseInt(countInput.value, 10);
+          if (!Number.isInteger(cnt) || cnt < 1 || cnt > 999) {
+            untilErr.textContent = "Số lần lặp phải từ 1 đến 999";
+            countInput.setAttribute("aria-invalid", "true");
+            ok = false;
+            if (!firstErrorInput) firstErrorInput = countInput;
+          } else {
+            recurrence.count = cnt;
+            recurrence.until = null;
           }
         } else {
           recurrence.until = null;
@@ -801,7 +907,7 @@
         return;
       }
 
-      const data = { title: title, date: date, start: start, end: end, categoryId: categoryId, description: description, recurrence: recurrence };
+      const data = { title: title, date: date, endDate: endDate, allDay: isAllDay, start: start, end: end, categoryId: categoryId, description: description, recurrence: recurrence };
       if (mode === "new") {
         const created = Cal.store.createEvent(data);
         if (!created) { showSaveFailure(); return; }
@@ -918,7 +1024,7 @@
     const catPicker = Cal.pickers.createSelect({
       id: "modal-quick-category-input",
       name: "categoryId",
-      options: Cal.store.CATEGORIES.map(function (c) { return { value: c.id, label: c.name, color: c.color }; }),
+      options: getCats().map(function (c) { return { value: c.id, label: c.name, color: c.color }; }),
       value: "work",
       ariaDescribedBy: "modal-quick-category-error",
       ariaRequired: true
@@ -1099,5 +1205,164 @@
     };
   }
 
-  Cal.modal = { openNew: openNew, openView: openView, close: close, openQuick: openQuick, openImport: openImport };
+  function openShortcuts() {
+    ensureRoot();
+    root.classList.remove("hidden");
+    root.innerHTML = "";
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+    backdrop.addEventListener("click", close);
+    const box = document.createElement("div");
+    box.className = "modal-box";
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+    box.setAttribute("aria-labelledby", "modal-shortcuts-title");
+
+    const h = document.createElement("h3");
+    h.id = "modal-shortcuts-title";
+    h.textContent = "Phím tắt nhanh";
+    box.appendChild(h);
+
+    const list = document.createElement("div");
+    list.className = "shortcuts-list";
+    const items = [
+      ["T", "Về Hôm nay"],
+      ["M", "Chế độ Tháng"],
+      ["W", "Chế độ Tuần"],
+      ["D", "Chế độ Ngày"],
+      ["A", "Chế độ Lịch trình (Agenda)"],
+      ["← / K", "Lùi kỳ xem"],
+      ["→ / J", "Tiến kỳ xem"],
+      ["C", "Tạo sự kiện mới"],
+      ["/", "Tìm kiếm sự kiện"],
+      ["?", "Mở bảng phím tắt"]
+    ];
+    items.forEach(function (pair) {
+      const row = document.createElement("div");
+      row.className = "shortcut-row";
+      const k = document.createElement("kbd");
+      k.textContent = pair[0];
+      const lbl = document.createElement("span");
+      lbl.textContent = pair[1];
+      row.appendChild(k);
+      row.appendChild(lbl);
+      list.appendChild(row);
+    });
+    box.appendChild(list);
+
+    const actions = document.createElement("div");
+    actions.className = "modal-actions";
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "btn btn-primary";
+    closeBtn.textContent = "Đóng";
+    closeBtn.addEventListener("click", close);
+    actions.appendChild(closeBtn);
+    box.appendChild(actions);
+
+    root.appendChild(backdrop);
+    root.appendChild(box);
+    setupFocusTrap(box);
+    closeBtn.focus();
+    root.onkeydown = function (e) {
+      if (e.key === "Escape") close();
+      else if (e.key === "Tab") handleTabKey(e);
+    };
+  }
+
+  function openAddCategory() {
+    ensureRoot();
+    root.classList.remove("hidden");
+    root.innerHTML = "";
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+    backdrop.addEventListener("click", close);
+    const box = document.createElement("div");
+    box.className = "modal-box modal-quick";
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+    box.setAttribute("aria-labelledby", "modal-cat-title");
+
+    const h = document.createElement("h3");
+    h.id = "modal-cat-title";
+    h.textContent = "Thêm danh mục mới";
+    box.appendChild(h);
+
+    const form = document.createElement("form");
+    form.className = "modal-form";
+    form.noValidate = true;
+
+    const nameInput = document.createElement("input");
+    nameInput.type = "text";
+    nameInput.id = "modal-new-cat-name";
+    nameInput.maxLength = 32;
+    nameInput.placeholder = "Vd: Gia đình, Thể thao, Dự án...";
+    form.appendChild(createField("Tên danh mục", nameInput, "modal-new-cat-error"));
+
+    const colors = ["#c084fc", "#f472b6", "#fb7185", "#38bdf8", "#34d399", "#facc15", "#fb923c", "#a78bfa"];
+    let chosenColor = colors[0];
+    const colorWrap = document.createElement("div");
+    colorWrap.className = "form-field";
+    const colorLab = document.createElement("label");
+    colorLab.textContent = "Màu sắc";
+    colorWrap.appendChild(colorLab);
+    const swatches = document.createElement("div");
+    swatches.className = "color-swatches";
+    colors.forEach(function (hex, idx) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "color-swatch" + (idx === 0 ? " selected" : "");
+      btn.style.background = hex;
+      btn.setAttribute("aria-label", "Màu " + hex);
+      btn.addEventListener("click", function () {
+        chosenColor = hex;
+        swatches.querySelectorAll(".color-swatch").forEach(function (s) { s.classList.remove("selected"); });
+        btn.classList.add("selected");
+      });
+      swatches.appendChild(btn);
+    });
+    colorWrap.appendChild(swatches);
+    form.appendChild(colorWrap);
+
+    const actions = document.createElement("div");
+    actions.className = "modal-actions";
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "submit";
+    saveBtn.className = "btn btn-primary";
+    saveBtn.textContent = "Thêm";
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "btn";
+    cancelBtn.textContent = "Hủy";
+    cancelBtn.addEventListener("click", close);
+    actions.appendChild(saveBtn);
+    actions.appendChild(cancelBtn);
+    form.appendChild(actions);
+
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      const name = nameInput.value.trim();
+      if (!name) {
+        document.getElementById("modal-new-cat-error").textContent = "Tên danh mục không được để trống";
+        nameInput.focus();
+        return;
+      }
+      const created = Cal.store.addCategory({ name: name, color: chosenColor });
+      if (!created) { showSaveFailure(); return; }
+      close();
+      if (Cal.toast) Cal.toast.show("Đã thêm danh mục “" + created.name + "”", { type: "success" });
+    });
+
+    box.appendChild(form);
+    root.appendChild(backdrop);
+    root.appendChild(box);
+    setupFocusTrap(box);
+    nameInput.focus();
+    root.onkeydown = function (e) {
+      if (e.key === "Escape") close();
+      else if (e.key === "Tab") handleTabKey(e);
+    };
+  }
+
+  Cal.modal = { openNew: openNew, openView: openView, close: close, openQuick: openQuick, openImport: openImport, openShortcuts: openShortcuts, openAddCategory: openAddCategory };
 })();

@@ -21,8 +21,14 @@
       <button data-view="month" class="active">Tháng</button>
       <button data-view="week">Tuần</button>
       <button data-view="day">Ngày</button>
+      <button data-view="agenda">Lịch trình</button>
     </div>
     <div class="header-actions">
+      <div class="search-wrap">
+        <input id="search-input" class="search-input" type="search" placeholder="Tìm sự kiện (/)" aria-label="Tìm kiếm sự kiện" autocomplete="off" />
+      </div>
+      <button id="btn-theme" class="icon-btn" type="button" title="Chuyển chế độ Sáng / Tối" aria-label="Chuyển chế độ Sáng / Tối">☀</button>
+      <button id="btn-shortcuts" class="icon-btn" type="button" title="Phím tắt (?)" aria-label="Xem danh sách phím tắt">?</button>
       <div id="account-wrap" class="account-wrap">
         <button id="btn-account" class="btn account-btn" type="button" aria-haspopup="false" aria-expanded="false" aria-controls="account-menu" aria-label="Đăng nhập bằng Google để đồng bộ lịch giữa các thiết bị">Đăng nhập Google</button>
         <div id="account-menu" class="account-menu" role="menu" aria-label="Tài khoản" hidden>
@@ -37,7 +43,10 @@
     <aside id="sidebar">
       <div class="brand"><span class="brand-dot" aria-hidden="true"></span>Lịch Cá Nhân<span class="brand-sub">Quản lý thời gian</span></div>
       <div id="mini-cal"></div>
-      <div class="section-label">DANH MỤC</div>
+      <div class="section-header">
+        <div class="section-label">DANH MỤC</div>
+        <button id="btn-add-category" class="icon-btn icon-btn-xs" type="button" title="Thêm danh mục mới" aria-label="Thêm danh mục mới">+</button>
+      </div>
       <div id="category-filters" class="cat-filters"></div>
       <div class="sidebar-bottom">
         <button id="btn-export" class="btn btn-full">↓ Xuất JSON</button>

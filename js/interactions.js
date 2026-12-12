@@ -750,14 +750,32 @@ if (moved || dateChanged || timeChanged) {
       if (!excluded) {
         Cal.store.deleteEvent(created.id);
         Cal.toast.show("Không thể di chuyển sự kiện", { type: "error" });
+      } else if (Cal.toast) {
+        Cal.toast.show("Đã di chuyển sự kiện", {
+          type: "info",
+          timeout: 7000,
+          actionLabel: "Hoàn tác",
+          onAction: function () {
+            Cal.store.deleteEvent(created.id);
+            Cal.store.unexcludeOccurrence(eventId, occDate);
+          }
+        });
       }
     } else {
       Cal.toast.show("Không thể di chuyển sự kiện", { type: "error" });
     }
   } else {
+    const prev = master ? { date: master.date, start: master.start, end: master.end } : null;
     const res = Cal.store.updateEvent(eventId, { date: date, start: newStart, end: newEnd });
     if (!res) {
       Cal.toast.show("Không thể di chuyển sự kiện", { type: "error" });
+    } else if (prev && Cal.toast) {
+      Cal.toast.show("Đã di chuyển sự kiện", {
+        type: "info",
+        timeout: 7000,
+        actionLabel: "Hoàn tác",
+        onAction: function () { Cal.store.updateEvent(eventId, prev); }
+      });
     }
   }
 }
@@ -786,15 +804,33 @@ function commitResize(params) {
       const excluded = Cal.store.excludeOccurrence(eventId, occDate);
       if (!excluded) {
         Cal.store.deleteEvent(created.id);
-        Cal.toast.show("Không thể di chuyển sự kiện", { type: "error" });
+        Cal.toast.show("Không thể đổi thời lượng sự kiện", { type: "error" });
+      } else if (Cal.toast) {
+        Cal.toast.show("Đã đổi thời lượng sự kiện", {
+          type: "info",
+          timeout: 7000,
+          actionLabel: "Hoàn tác",
+          onAction: function () {
+            Cal.store.deleteEvent(created.id);
+            Cal.store.unexcludeOccurrence(eventId, occDate);
+          }
+        });
       }
     } else {
-      Cal.toast.show("Không thể di chuyển sự kiện", { type: "error" });
+      Cal.toast.show("Không thể đổi thời lượng sự kiện", { type: "error" });
     }
   } else {
+    const prevEnd = master ? master.end : null;
     const res = Cal.store.updateEvent(eventId, { end: newEnd });
     if (!res) {
-      Cal.toast.show("Không thể di chuyển sự kiện", { type: "error" });
+      Cal.toast.show("Không thể đổi thời lượng sự kiện", { type: "error" });
+    } else if (prevEnd && Cal.toast) {
+      Cal.toast.show("Đã đổi thời lượng sự kiện", {
+        type: "info",
+        timeout: 7000,
+        actionLabel: "Hoàn tác",
+        onAction: function () { Cal.store.updateEvent(eventId, { end: prevEnd }); }
+      });
     }
   }
 }
@@ -859,9 +895,106 @@ function onPointerCancel(e) {
     }
   }
 
+  let monthDragPayload = null;
+
+  function initMonthDrag(vc) {
+    vc.addEventListener("dragstart", function (e) {
+      if (Cal.store.isReadOnly()) { e.preventDefault(); return; }
+      const evEl = e.target.closest(".month-event");
+      if (!evEl) return;
+      monthDragPayload = {
+        eventId: evEl.dataset.eventId,
+        occDate: evEl.dataset.occDate || null,
+        fromDate: evEl.dataset.date || null
+      };
+      evEl.classList.add("dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        try { e.dataTransfer.setData("text/plain", monthDragPayload.eventId); } catch (_) {}
+      }
+    });
+    vc.addEventListener("dragover", function (e) {
+      if (!monthDragPayload) return;
+      const cell = e.target.closest(".month-cell");
+      if (!cell) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      vc.querySelectorAll(".month-cell.drag-over").forEach(function (c) { if (c !== cell) c.classList.remove("drag-over"); });
+      cell.classList.add("drag-over");
+    });
+    vc.addEventListener("dragleave", function (e) {
+      const cell = e.target.closest(".month-cell");
+      if (cell && !cell.contains(e.relatedTarget)) cell.classList.remove("drag-over");
+    });
+    vc.addEventListener("dragend", function () {
+      monthDragPayload = null;
+      vc.querySelectorAll(".month-cell.drag-over").forEach(function (c) { c.classList.remove("drag-over"); });
+      vc.querySelectorAll(".month-event.dragging").forEach(function (el) { el.classList.remove("dragging"); });
+    });
+    vc.addEventListener("drop", function (e) {
+      if (!monthDragPayload) return;
+      const cell = e.target.closest(".month-cell");
+      if (!cell) return;
+      e.preventDefault();
+      cell.classList.remove("drag-over");
+      const targetDate = cell.dataset.iso;
+      const payload = monthDragPayload;
+      monthDragPayload = null;
+      if (!targetDate || targetDate === payload.fromDate) return;
+      const master = Cal.store.allEvents().find(function (ev) { return ev.id === payload.eventId; });
+      if (!master) return;
+      if (master.recurrence && payload.occDate) {
+        const created = Cal.store.createEvent({
+          title: master.title,
+          date: targetDate,
+          start: master.start,
+          end: master.end,
+          allDay: master.allDay === true,
+          categoryId: master.categoryId,
+          description: master.description || "",
+          recurrence: null
+        });
+        if (created) {
+          const ex = Cal.store.excludeOccurrence(master.id, payload.occDate);
+          if (!ex) {
+            Cal.store.deleteEvent(created.id);
+            Cal.toast.show("Không thể di chuyển sự kiện", { type: "error" });
+          } else if (Cal.toast) {
+            Cal.toast.show("Đã chuyển sang ngày " + targetDate, {
+              type: "info",
+              timeout: 7000,
+              actionLabel: "Hoàn tác",
+              onAction: function () {
+                Cal.store.deleteEvent(created.id);
+                Cal.store.unexcludeOccurrence(master.id, payload.occDate);
+              }
+            });
+          }
+        }
+      } else {
+        const prev = { date: master.date, endDate: master.endDate || null };
+        let nextEndDate = null;
+        if (master.endDate && master.endDate > master.date) {
+          const span = Cal.date.daysBetween(Cal.date.parseISODate(master.date), Cal.date.parseISODate(master.endDate));
+          nextEndDate = Cal.date.toISODate(Cal.date.addDays(Cal.date.parseISODate(targetDate), span));
+        }
+        const ok = Cal.store.updateEvent(master.id, { date: targetDate, endDate: nextEndDate });
+        if (ok && Cal.toast) {
+          Cal.toast.show("Đã chuyển sự kiện sang " + targetDate, {
+            type: "info",
+            timeout: 7000,
+            actionLabel: "Hoàn tác",
+            onAction: function () { Cal.store.updateEvent(master.id, prev); }
+          });
+        }
+      }
+    });
+  }
+
   function init() {
     const vc = document.getElementById("view-container");
     vc.addEventListener("pointerdown", onPointerDown);
+    initMonthDrag(vc);
   }
 
   Cal.interactions = { init: init, cancelGhost: cancelGhost, commitMove: commitMove, commitResize: commitResize };

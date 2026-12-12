@@ -1046,9 +1046,9 @@ test("modal: renderForm mounts all picker triggers in DOM", function () {
   const { Cal, document } = fresh(EMPTY);
   Cal.modal.openNew({ date: "2026-01-01", start: "09:00", end: "10:00" });
   const root = document.getElementById("modal-root");
-  // 5 visible pickers (date, start, end, category, recurrence) + 2 recurrence box pickers (until, untilDate)
+  // 6 visible pickers (date, start, end, endDate, category, recurrence) + 2 recurrence box pickers (until, untilDate)
   const triggers = root.querySelectorAll(".picker-trigger");
-  assertEqual(triggers.length, 7, "should mount 7 picker triggers (date,start,end,category,recurrence,until,untilDate)");
+  assertEqual(triggers.length, 8, "should mount 8 picker triggers (date,start,end,endDate,category,recurrence,until,untilDate)");
   Cal.modal.close();
 });
 
@@ -1490,7 +1490,7 @@ test("validateEvent: rejects recurrence with invalid freq", function () {
   const { Cal } = fresh(EMPTY);
   const ev = {
     id: "x", title: "Test", date: "2026-01-01", start: "09:00", end: "10:00", categoryId: "work", description: "", createdAt: 1, updatedAt: 1,
-    recurrence: { freq: "yearly", interval: 1, until: "2026-12-31" }
+    recurrence: { freq: "hourly", interval: 1, until: "2026-12-31" }
   };
   assert(Cal.store.validateEvent(ev) === false, "invalid freq should fail");
 });
@@ -3927,6 +3927,117 @@ test("Stage 2: setSettings rollback on quota error preserves previous settings c
   localStorage.setItem = origSet;
   assertEqual(Cal.store.getSettings().view, "month", "view rolled back on quota error");
   assertEqual(Cal.store.getSettings().sidebarCollapsed, false, "sidebarCollapsed rolled back");
+});
+
+// ===== Stage 3 (Mức 3) feature tests =====
+test("Stage 3: all-day event validates, stores, and renders all-day row in Day/Week view", function () {
+  const { Cal, document } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({
+    title: "Sinh nhật",
+    date: "2026-12-12",
+    allDay: true,
+    categoryId: "personal"
+  });
+  assert(ev !== null, "all-day event created");
+  assertEqual(ev.allDay, true);
+  assertEqual(ev.start, "00:00");
+  assertEqual(ev.end, "23:59");
+  const c = document.createElement("div");
+  Cal.views.renderDay(c, { currentDate: Cal.date.parseISODate("2026-12-12"), view: "day", hiddenCategories: [] }, [ev]);
+  let foundAllDayRow = false;
+  (function walk(n) {
+    if (!n) return;
+    if (n.className && n.className.indexOf("tg-allday-row") !== -1) foundAllDayRow = true;
+    if (n.children) n.children.forEach(walk);
+  })(c);
+  assert(foundAllDayRow, "tg-allday-row rendered for all-day event");
+  const cm = document.createElement("div");
+  Cal.views.renderMonth(cm, { currentDate: Cal.date.parseISODate("2026-12-12"), view: "month", hiddenCategories: [] }, [ev]);
+  let foundMonthAllDay = false;
+  (function walk(n) {
+    if (!n) return;
+    if (n.className && n.className.indexOf("month-event-allday") !== -1) foundMonthAllDay = true;
+    if (n.children) n.children.forEach(walk);
+  })(cm);
+  assert(foundMonthAllDay, "month-event-allday rendered in Month view");
+});
+
+test("Stage 3: overnight and multi-day events expand across spanned dates", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({
+    title: "Ca trực đêm",
+    date: "2026-12-12",
+    endDate: "2026-12-13",
+    start: "22:00",
+    end: "02:00",
+    categoryId: "work"
+  });
+  assert(ev !== null, "overnight event accepted when endDate > date");
+  const segs = Cal.store.eventsInRange("2026-12-12", "2026-12-13");
+  assertEqual(segs.length, 2, "expands into 2 day segments");
+  assertEqual(segs[0].date, "2026-12-12");
+  assertEqual(segs[0].start, "22:00");
+  assertEqual(segs[0].end, "23:59");
+  assertEqual(segs[1].date, "2026-12-13");
+  assertEqual(segs[1].start, "00:00");
+  assertEqual(segs[1].end, "02:00");
+});
+
+test("Stage 3: yearly recurrence handles leap day (29/02 -> 28/02 -> 29/02)", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({
+    title: "Kỷ niệm nhuận",
+    date: "2024-02-29",
+    allDay: true,
+    categoryId: "personal",
+    recurrence: { freq: "yearly", interval: 1, until: null }
+  });
+  assert(ev !== null, "yearly event created");
+  const occs = Cal.store.eventsInRange("2024-01-01", "2028-12-31");
+  assertEqual(occs.map(function (o) { return o.date; }).join(","), "2024-02-29,2025-02-28,2026-02-28,2027-02-28,2028-02-29");
+});
+
+test("Stage 3: count-limited recurrence stops after exact N occurrences", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({
+    title: "Khóa học 4 buổi",
+    date: "2026-12-01",
+    start: "19:00",
+    end: "20:30",
+    categoryId: "study",
+    recurrence: { freq: "daily", interval: 2, count: 4, until: null }
+  });
+  assert(ev !== null, "count recurrence created");
+  const occs = Cal.store.eventsInRange("2026-12-01", "2026-12-31");
+  assertEqual(occs.length, 4, "exact 4 occurrences");
+  assertEqual(occs.map(function (o) { return o.date; }).join(","), "2026-12-01,2026-12-03,2026-12-05,2026-12-07");
+});
+
+test("Stage 3: agenda view, theme setting, and custom categories add/delete work cleanly", function () {
+  const { Cal, document } = fresh(EMPTY);
+  Cal.store.setSettings({ view: "agenda", theme: "light" });
+  assertEqual(Cal.store.getSettings().view, "agenda");
+  assertEqual(Cal.store.getSettings().theme, "light");
+
+  const cat = Cal.store.addCategory({ name: "Gia đình", color: "#f472b6" });
+  assert(cat !== null, "custom category added");
+  assertEqual(Cal.store.getCategories().length, 4);
+  const ev = Cal.store.createEvent({ title: "Ăn tối", date: "2026-12-12", start: "19:00", end: "20:30", categoryId: cat.id });
+  assert(ev !== null, "event created in custom category");
+
+  const c = document.createElement("div");
+  Cal.views.renderAgenda(c, { currentDate: Cal.date.parseISODate("2026-12-12"), view: "agenda", hiddenCategories: [] }, [ev]);
+  let foundAgendaItem = false;
+  (function walk(n) {
+    if (!n) return;
+    if (n.className && n.className.indexOf("agenda-item") !== -1) foundAgendaItem = true;
+    if (n.children) n.children.forEach(walk);
+  })(c);
+  assert(foundAgendaItem, "agenda-item rendered");
+
+  assertEqual(Cal.store.deleteCategory(cat.id), true, "custom category deleted");
+  const updatedEv = Cal.store.allEvents().find(function (e) { return e.id === ev.id; });
+  assertEqual(updatedEv.categoryId, "personal", "orphaned event reassigned to personal");
 });
 
 Promise.all(pendingAsync).then(function () {

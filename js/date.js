@@ -92,7 +92,9 @@
   }
 
   function daysBetween(a, b) {
-    return Math.round((startOfDay(b) - startOfDay(a)) / 86400000);
+    const utcA = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+    const utcB = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+    return Math.round((utcB - utcA) / 86400000);
   }
 
   function monthTitle(d) {
