@@ -66,16 +66,17 @@
   }
 
   function openNew(prefill) {
+    prefill = prefill || {};
     mode = "new";
     currentEventId = null;
     currentOccDate = null;
     draft = {
-      title: "",
+      title: prefill.title || "",
       date: prefill.date,
       start: prefill.start,
       end: prefill.end,
-      categoryId: "work",
-      description: ""
+      categoryId: prefill.categoryId || "work",
+      description: prefill.description || ""
     };
     lastFocusedElement = document.activeElement;
     renderForm();
@@ -216,7 +217,7 @@
         Cal.toast.show("Đã xóa sự kiện", {
           type: "info",
           timeout: 8000,
-          actionLabel: "Ho\u1ea3t t\u00e1c",
+          actionLabel: "Hoàn tác",
           onAction: function () { Cal.store.restoreEvent(snapEv); }
         });
       }
@@ -262,32 +263,32 @@
         const ok = Cal.store.excludeOccurrence(id, iso);
         close();
         if (ok) {
-          Cal.toast.show("\u0110\u00e3 x\u00f3a s\u1eef ki\u1ec7n ng\u00e0y " + formatDateShort(iso), {
+          Cal.toast.show("Đã xóa sự kiện ngày " + formatDateShort(iso), {
             type: "info",
             timeout: 8000,
-            actionLabel: "Ho\u1ea3t t\u00e1c",
+            actionLabel: "Hoàn tác",
             onAction: function () { Cal.store.unexcludeOccurrence(id, iso); }
           });
         }
       });
       const allBtn = document.createElement("button");
-      allBtn.textContent = "X\u00f3a to\u00e0n b\u1ed9 chu\u00e9n";
+      allBtn.textContent = "Xóa toàn bộ chuỗi";
       allBtn.className = "btn btn-danger";
       allBtn.addEventListener("click", function () {
         const snapEv = Object.assign({}, ev);
         const ok = Cal.store.deleteEvent(id);
         close();
         if (ok) {
-          Cal.toast.show("\u0110\u00e3 x\u00f3a s\u1eef ki\u1ec7n", {
+          Cal.toast.show("Đã xóa sự kiện", {
             type: "info",
             timeout: 8000,
-            actionLabel: "Ho\u1ea3t t\u00e1c",
+            actionLabel: "Hoàn tác",
             onAction: function () { Cal.store.restoreEvent(snapEv); }
           });
         }
       });
       const cancelBtn = document.createElement("button");
-      cancelBtn.textContent = "H\u1ef7";
+      cancelBtn.textContent = "Hủy";
       cancelBtn.className = "btn";
       cancelBtn.addEventListener("click", function () { buildDefaultActions(); });
       actions.appendChild(onlyBtn);
@@ -736,6 +737,9 @@
         } else {
           recurrence.until = null;
         }
+        if (mode === "edit" && draft.recurrence && Array.isArray(draft.recurrence.exdates) && draft.recurrence.exdates.length > 0) {
+          recurrence.exdates = draft.recurrence.exdates.slice();
+        }
       }
       if (!ok) {
         if (firstErrorInput) firstErrorInput.focus();
@@ -856,9 +860,11 @@
     otherLink.textContent = "Tùy chọn khác";
     otherLink.addEventListener("click", function (e) {
       e.preventDefault();
+      const typedTitle = titleInput.value;
+      const chosenCat = catPicker.value;
       close();
       Cal.interactions && Cal.interactions.cancelGhost && Cal.interactions.cancelGhost();
-      Cal.modal.openNew({ date: date, start: start, end: end });
+      Cal.modal.openNew({ date: date, start: start, end: end, title: typedTitle, categoryId: chosenCat });
     });
 
     const cancelBtn = document.createElement("button");
@@ -929,6 +935,13 @@
   }
 
   function positionQuickPopover(box, anchorRect) {
+    if (window.matchMedia && window.matchMedia("(max-width: 768px)").matches) {
+      box.style.left = "";
+      box.style.top = "";
+      box.style.position = "";
+      box.style.margin = "";
+      return;
+    }
     const gap = 8;
     const boxRect = box.getBoundingClientRect();
     const viewportWidth = window.innerWidth;
@@ -939,6 +952,10 @@
 
     if (left + boxRect.width > viewportWidth - gap) {
       left = anchorRect.left - boxRect.width - gap;
+    }
+    if (left < gap) left = gap;
+    if (left + boxRect.width > viewportWidth - gap) {
+      left = Math.max(gap, viewportWidth - boxRect.width - gap);
     }
     if (top + boxRect.height > viewportHeight - gap) {
       top = viewportHeight - boxRect.height - gap;

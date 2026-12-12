@@ -87,9 +87,27 @@
     const start = Cal.date.startOfWeek(first);
     const grid = document.createElement("div");
     grid.className = "month-grid";
-    const weekdays = ["Thứ 2","Thứ 3","Thứ 4","Thứ 5","Thứ 6","Thứ 7","Chủ nhật"];
+    const weekdays = [
+      { full: "Thứ 2", short: "T2" },
+      { full: "Thứ 3", short: "T3" },
+      { full: "Thứ 4", short: "T4" },
+      { full: "Thứ 5", short: "T5" },
+      { full: "Thứ 6", short: "T6" },
+      { full: "Thứ 7", short: "T7" },
+      { full: "Chủ nhật", short: "CN" }
+    ];
     weekdays.forEach(function (w) {
-      const h = document.createElement("div"); h.className = "month-wd"; h.textContent = w; grid.appendChild(h);
+      const h = document.createElement("div");
+      h.className = "month-wd";
+      const fullSpan = document.createElement("span");
+      fullSpan.className = "month-wd-full";
+      fullSpan.textContent = w.full;
+      const shortSpan = document.createElement("span");
+      shortSpan.className = "month-wd-short";
+      shortSpan.textContent = w.short;
+      h.appendChild(fullSpan);
+      h.appendChild(shortSpan);
+      grid.appendChild(h);
     });
     const hidden = state.hiddenCategories || [];
     const visibleEvents = events.filter(function (e) { return hidden.indexOf(e.categoryId) === -1; });
@@ -229,7 +247,7 @@
     }
 
     const wrap = document.createElement("div");
-    wrap.className = "timegrid";
+    wrap.className = "timegrid timegrid-" + mode;
 
     // scrollable body
     const body = document.createElement("div");
@@ -317,6 +335,8 @@
           ev.setAttribute("tabindex", "0");
           ev.setAttribute("aria-label", eventAriaLabel(it.ev, it.ev.isOccurrence === true ? it.ev.date : null));
           ev.dataset.eventId = it.ev.masterId || it.ev.id;
+          ev.dataset.start = it.ev.start;
+          ev.dataset.end = it.ev.end;
           if (it.ev.isOccurrence === true) ev.dataset.occDate = it.ev.date;
           col.appendChild(ev);
         });

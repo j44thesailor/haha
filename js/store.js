@@ -26,7 +26,7 @@ let pristineSeed = false; // true khi dữ liệu chỉ là sự kiện mẫu do
   function normalizeSettings(s){if(!s||typeof s!=="object")s={};if(!Array.isArray(s.hiddenCategories))s.hiddenCategories=[];if(typeof s.sidebarCollapsed!=="boolean")s.sidebarCollapsed=false;if(["month","week","day"].indexOf(s.view)===-1)s.view="month";return s;}
   function filterEvents(parsed){const events=Array.isArray(parsed.events)?parsed.events:[];const valid=[];let dropped=0;events.forEach(function(e){const copy=(e&&typeof e==="object")?Object.assign({},e):e;if(typeof copy.description!=="string")copy.description="";if(typeof copy.createdAt!=="number")copy.createdAt=Date.now();if(typeof copy.updatedAt!=="number")copy.updatedAt=Date.now();if(validateEvent(copy))valid.push(copy);else dropped++;});return {events:valid,dropped:dropped};}
 
-let state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
+let state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false, view: "month" } };
 const subscribers = [];
 
 function snapshotState() { return JSON.parse(JSON.stringify(state)); }
@@ -67,27 +67,30 @@ function restoreState(snap) { state = snap; }
 
   function lastSaveReason() { return lastReason; }
 
+  function markUserModified() {
+    if (pristineSeed) { pristineSeed = false; setSyncMeta({ pristineSeed: false }); }
+  }
+
   // source: undefined = thay đổi cục bộ; "remote" = áp dụng từ đám mây (sync KHÔNG được đẩy lại);
   // "storage" = tab khác của cùng trình duyệt đã ghi localStorage.
   function notify(source) {
-    if (pristineSeed) { pristineSeed = false; setSyncMeta({ pristineSeed: false }); }
     subscribers.forEach(function (fn) { try { fn(state, source); } catch (e) {} });
   }
 
   function init() {
     const loaded = load();
     if (loaded && loaded.__seed) {
-      state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
+      state = { schemaVersion: SCHEMA_VERSION, events: [], settings: normalizeSettings({}) };
       seedSampleEvents(); save();
       pristineSeed = true; setSyncMeta({ pristineSeed: true });
     } else if (loaded && loaded.__empty) {
-      state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
+      state = { schemaVersion: SCHEMA_VERSION, events: [], settings: normalizeSettings({}) };
     } else if (loaded) {
-      state = { schemaVersion: loaded.schemaVersion || SCHEMA_VERSION, events: loaded.events || [], settings: loaded.settings || { hiddenCategories: [], sidebarCollapsed: false } };
+      state = { schemaVersion: loaded.schemaVersion || SCHEMA_VERSION, events: loaded.events || [], settings: normalizeSettings(loaded.settings) };
       if (loaded.__readonly) readOnly = true;
       pristineSeed = readSyncMeta().pristineSeed;
     } else {
-      state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
+      state = { schemaVersion: SCHEMA_VERSION, events: [], settings: normalizeSettings({}) };
       seedSampleEvents(); save();
       pristineSeed = true; setSyncMeta({ pristineSeed: true });
     }
@@ -197,6 +200,8 @@ function restoreState(snap) { state = snap; }
     }
 
     if (r.freq === "weekly" && Array.isArray(r.byWeekdays) && r.byWeekdays.length > 0) {
+      const uniqueWeekdays = [];
+      r.byWeekdays.forEach(function (w) { if (uniqueWeekdays.indexOf(w) === -1) uniqueWeekdays.push(w); });
       const weekStart = Cal.date.startOfWeek(base);
       const startWeek = Cal.date.startOfWeek(startD);
       const weeksBetween = Cal.date.daysBetween(weekStart, startWeek) / 7;
@@ -206,8 +211,8 @@ function restoreState(snap) { state = snap; }
         if (steps++ > SAFE_STEPS) break;
         const ws = Cal.date.addDays(weekStart, w * r.interval * 7);
         if (ws > endD || (untilD && ws > untilD)) break;
-        for (let i = 0; i < r.byWeekdays.length; i++) {
-          const wd = r.byWeekdays[i];
+        for (let i = 0; i < uniqueWeekdays.length; i++) {
+          const wd = uniqueWeekdays[i];
           const pos = wd === 0 ? 6 : wd - 1;
           const cand = Cal.date.addDays(ws, pos);
           if (cand < base) continue;
@@ -267,7 +272,9 @@ function restoreState(snap) { state = snap; }
     if (ev.recurrence.exdates.indexOf(isoDate) === -1) {
       const snap = snapshotState();
       ev.recurrence.exdates.push(isoDate);
+      ev.updatedAt = Date.now();
       if (!save()) { restoreState(snap); return false; }
+      markUserModified();
       notify();
     }
     return true;
@@ -281,7 +288,9 @@ function restoreState(snap) { state = snap; }
     if (idx === -1) return false;
     const snap = snapshotState();
     ev.recurrence.exdates.splice(idx, 1);
+    ev.updatedAt = Date.now();
     if (!save()) { restoreState(snap); return false; }
+    markUserModified();
     notify();
     return true;
   }
@@ -293,12 +302,17 @@ function restoreState(snap) { state = snap; }
     const snap = snapshotState();
     state.events.push(ev);
     if (!save()) { restoreState(snap); return false; }
+    markUserModified();
     notify();
     return true;
   }
 
   function createEvent(data) {
     if (readOnly) { saveError = true; return null; }
+    let rec = data.recurrence !== undefined ? data.recurrence : null;
+    if (rec && Array.isArray(rec.byWeekdays)) {
+      rec = Object.assign({}, rec, { byWeekdays: rec.byWeekdays.filter(function (v, i, a) { return a.indexOf(v) === i; }) });
+    }
     const ev = {
       id: (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : "id-" + Math.random().toString(36).slice(2),
       title: String(data.title || "").trim(),
@@ -307,7 +321,7 @@ function restoreState(snap) { state = snap; }
       end: data.end,
       categoryId: data.categoryId,
       description: String(data.description || ""),
-      recurrence: data.recurrence !== undefined ? data.recurrence : null,
+      recurrence: rec,
       createdAt: Date.now(),
       updatedAt: Date.now()
     };
@@ -315,6 +329,7 @@ function restoreState(snap) { state = snap; }
     const snap = snapshotState();
     state.events.push(ev);
     if (!save()) { restoreState(snap); return null; }
+    markUserModified();
     notify();
     return ev;
   }
@@ -331,12 +346,19 @@ function restoreState(snap) { state = snap; }
     if (data.end !== undefined) copy.end = data.end;
     if (data.categoryId !== undefined) copy.categoryId = data.categoryId;
     if (data.description !== undefined) copy.description = String(data.description);
-    if (data.recurrence !== undefined) copy.recurrence = data.recurrence;
+    if (data.recurrence !== undefined) {
+      let rec = data.recurrence;
+      if (rec && Array.isArray(rec.byWeekdays)) {
+        rec = Object.assign({}, rec, { byWeekdays: rec.byWeekdays.filter(function (v, i, a) { return a.indexOf(v) === i; }) });
+      }
+      copy.recurrence = rec;
+    }
     copy.updatedAt = Date.now();
     if (!validateEvent(copy)) return null;
     const snap = snapshotState();
     state.events[idx] = copy;
     if (!save()) { restoreState(snap); return null; }
+    markUserModified();
     notify();
     return copy;
   }
@@ -348,6 +370,7 @@ function restoreState(snap) { state = snap; }
     state.events = state.events.filter(function (e) { return e.id !== id; });
     if (state.events.length !== before) {
       if (!save()) { restoreState(snap); return false; }
+      markUserModified();
       notify();
       return true;
     }
@@ -384,7 +407,7 @@ function restoreState(snap) { state = snap; }
       if (loaded.__readonly) readOnly = true;
       else readOnly = false;
     } else if (loaded && loaded.__empty) {
-      state = { schemaVersion: SCHEMA_VERSION, events: [], settings: { hiddenCategories: [], sidebarCollapsed: false } };
+      state = { schemaVersion: SCHEMA_VERSION, events: [], settings: normalizeSettings({}) };
       readOnly = false;
     }
     notify("storage");
@@ -456,6 +479,7 @@ function restoreState(snap) { state = snap; }
     if (mode === "replace") {
       state.events = deduped.slice();
       if (!save()) return failImport();
+      markUserModified();
       notify();
       return { added: deduped.length, updated: 0, skipped: skipped, duplicatesInFile: duplicatesInFile, saved: true };
     }
@@ -468,6 +492,7 @@ function restoreState(snap) { state = snap; }
     });
     state.events = Object.keys(map).map(function (k) { return map[k]; });
     if (!save()) return failImport();
+    markUserModified();
     notify();
     return { added: added, updated: updated, skipped: skipped, duplicatesInFile: duplicatesInFile, saved: true };
   }
@@ -555,6 +580,7 @@ function restoreState(snap) { state = snap; }
     state.events = clean.events;
     if (remote.settings && Array.isArray(remote.settings.hiddenCategories)) state.settings.hiddenCategories = cleanHidden(remote.settings.hiddenCategories);
     if (!save()) { restoreState(snap); return { applied: false, reason: lastReason || "save" }; }
+    markUserModified();
     notify("remote");
     return { applied: true, count: clean.events.length, skipped: clean.skipped };
   }
@@ -572,6 +598,7 @@ function restoreState(snap) { state = snap; }
     state.events = clean.events;
     if (p.settings && Array.isArray(p.settings.hiddenCategories)) state.settings.hiddenCategories = cleanHidden(p.settings.hiddenCategories);
     if (!save()) { restoreState(snap); return false; }
+    markUserModified();
     notify();
     return true;
   }

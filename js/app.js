@@ -15,7 +15,7 @@
     const s = Cal.store.getSettings();
     state.hiddenCategories = s.hiddenCategories.slice();
     state.sidebarCollapsed = s.sidebarCollapsed;
-    state.view = s.view;
+    state.view = ["month", "week", "day"].indexOf(s.view) !== -1 ? s.view : "month";
   }
 
   function saveSettings() {
@@ -111,13 +111,13 @@
     if (sl) sl.textContent = "đang xem: " + titleForView();
     if (sr) {
       if (Cal.store.isReadOnly()) {
-        sr.textContent = "\u2620 ch\u1ec9 \u0111\u1ed9c (d\u1eef li\u1ec7u t\u1eeb phi\u00ean b\u1ea3n m\u1edbi h\u01a1n)";
+        sr.textContent = "🔒 chỉ đọc (dữ liệu từ phiên bản mới hơn)";
         sr.style.color = "";
       } else if (Cal.store.saveError()) {
         sr.textContent = "⚠ chưa lưu được (bộ nhớ đầy hoặc chế độ riêng tư)";
         sr.style.color = "#ff6b6b";
       } else {
-        sr.textContent = "\u0111\u00e3 l\u01b6u: " + Cal.store.allEvents().length + " s\u1eef ki\u1ec7n";
+        sr.textContent = "đã lưu: " + Cal.store.allEvents().length + " sự kiện";
         sr.style.color = "";
       }
     }
@@ -312,7 +312,7 @@
       }
     });
 
-    Cal.store.subscribe(function () { syncFromStore(); renderAll(); });
+    Cal.store.subscribe(function () { syncFromStore(); setActiveViewButton(); renderAll(); });
 
     Cal.interactions.init();
     if (Cal.aiUI) {

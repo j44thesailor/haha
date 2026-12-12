@@ -3770,6 +3770,92 @@ test("AI normalize: weekly event without byWeekdays uses date's weekday", functi
   assertEqual(r.events[0].recurrence.byWeekdays.join(","), "0", "byWeekdays defaults to date's weekday");
 });
 
+// ===== Stage 1 (Mức 1) regression tests =====
+test("Stage 1: fresh init defaults settings.view to 'month'", function () {
+  const { Cal } = fresh();
+  assertEqual(Cal.store.getSettings().view, "month", "default view must be month");
+});
+
+test("Stage 1: changing settings does NOT clear pristineSeed, mutating events DOES", function () {
+  const { Cal } = fresh();
+  assertEqual(Cal.store.isPristineSeed(), true, "starts pristine");
+  Cal.store.setSettings({ view: "week" });
+  Cal.store.setSidebarCollapsed(true);
+  Cal.store.setHiddenCategories(["work"]);
+  assertEqual(Cal.store.isPristineSeed(), true, "settings changes keep pristineSeed true");
+  assertEqual(Cal.store.getSyncMeta().pristineSeed, true, "sync meta stays pristine");
+  Cal.store.createEvent({ title: "User event", date: "2026-12-15", start: "09:00", end: "10:00", categoryId: "work" });
+  assertEqual(Cal.store.isPristineSeed(), false, "creating an event clears pristineSeed");
+  assertEqual(Cal.store.getSyncMeta().pristineSeed, false, "sync meta updated to false");
+});
+
+test("Stage 1: excludeOccurrence and unexcludeOccurrence bump updatedAt", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({
+    title: "Daily",
+    date: "2026-12-01",
+    start: "09:00",
+    end: "10:00",
+    categoryId: "work",
+    recurrence: { freq: "daily", interval: 1, until: null }
+  });
+  ev.updatedAt = 1000;
+  assertEqual(Cal.store.excludeOccurrence(ev.id, "2026-12-02"), true);
+  const afterEx = Cal.store.allEvents().find(function (e) { return e.id === ev.id; });
+  assert(afterEx.updatedAt > 1000, "excludeOccurrence must bump updatedAt");
+  afterEx.updatedAt = 2000;
+  assertEqual(Cal.store.unexcludeOccurrence(ev.id, "2026-12-02"), true);
+  const afterUnex = Cal.store.allEvents().find(function (e) { return e.id === ev.id; });
+  assert(afterUnex.updatedAt > 2000, "unexcludeOccurrence must bump updatedAt");
+});
+
+test("Stage 1: duplicate byWeekdays are deduplicated and do not emit duplicate occurrences", function () {
+  const { Cal } = fresh(EMPTY);
+  const ev = Cal.store.createEvent({
+    title: "Weekly dup",
+    date: "2026-12-07",
+    start: "09:00",
+    end: "10:00",
+    categoryId: "work",
+    recurrence: { freq: "weekly", interval: 1, byWeekdays: [1, 1, 3, 3], until: "2026-12-14" }
+  });
+  assertEqual(ev.recurrence.byWeekdays.join(","), "1,3", "byWeekdays deduplicated on create");
+  const expanded = Cal.store.eventsInRange("2026-12-07", "2026-12-14");
+  const dates = expanded.map(function (e) { return e.date; });
+  assertEqual(dates.join(","), "2026-12-07,2026-12-09,2026-12-14", "no duplicate occurrences");
+});
+
+test("Stage 1: no Vietnamese Unicode escape typos remain in app.js or modal.js", function () {
+  const _fs = require("fs");
+  const _path = require("path");
+  const appSrc = _fs.readFileSync(_path.join(__dirname, "..", "js", "app.js"), "utf8");
+  const modalSrc = _fs.readFileSync(_path.join(__dirname, "..", "js", "modal.js"), "utf8");
+  const combined = appSrc + "\n" + modalSrc;
+  assert(!combined.includes("\\u01b6"), "no 'lƶu'");
+  assert(!combined.includes("\\u1eef ki"), "no 'sữ kiện'");
+  assert(!combined.includes("Ho\\u1ea3t"), "no 'Hoảt tác'");
+  assert(!combined.includes("chu\\u00e9n"), "no 'chuén'");
+  assert(!combined.includes("H\\u1ef7"), "no 'Hỷ'");
+  assert(!combined.includes("ch\\u1ec9 \\u0111\\u1ed9c"), "no 'chỉ độc'");
+});
+
+test("Stage 1: renderTimeGrid sets data-start/data-end on short events and mode class on timegrid", function () {
+  const { Cal, document } = fresh(EMPTY);
+  const container = document.createElement("div");
+  const ev = { id: "short1", title: "Standup", date: "2026-12-12", start: "09:00", end: "09:15", categoryId: "work", description: "", recurrence: null };
+  Cal.views.renderDay(container, { currentDate: Cal.date.parseISODate("2026-12-12"), view: "day", hiddenCategories: [] }, [ev]);
+  assert(container.children[0].className.indexOf("timegrid-day") !== -1, "renderDay adds timegrid-day");
+  let foundEl = null;
+  (function walk(node) {
+    if (!node) return;
+    if (node.dataset && node.dataset.eventId === "short1") foundEl = node;
+    if (node.children) node.children.forEach(walk);
+  })(container);
+  assert(foundEl !== null, "short event rendered");
+  assertEqual(foundEl.dataset.start, "09:00", "data-start present on short event");
+  assertEqual(foundEl.dataset.end, "09:15", "data-end present on short event");
+});
+
 Promise.all(pendingAsync).then(function () {
 let pass = 0, fail = 0, knownFail = 0, knownPass = 0;
 for (const r of results) {

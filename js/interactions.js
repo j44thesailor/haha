@@ -89,15 +89,47 @@
     return Cal.date.yToMinutes(y, getPxPerHour());
   }
 
-  function isOverEvent(colEl, clientY) {
+  function isOverEvent(colEl, clientX, clientY) {
     const events = colEl.querySelectorAll(".tg-event");
     for (const ev of events) {
       const rect = ev.getBoundingClientRect();
-      if (clientY >= rect.top && clientY <= rect.bottom) {
+      if (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom) {
         return true;
       }
     }
     return false;
+  }
+
+  function getEventTimes(eventEl) {
+    if (!eventEl) return null;
+    let startStr = eventEl.dataset.start;
+    let endStr = eventEl.dataset.end;
+    if (!startStr || !endStr) {
+      const timeEl = eventEl.querySelector(".tg-event-time");
+      if (timeEl && timeEl.textContent) {
+        const parts = timeEl.textContent.split(" \u2013 ");
+        if (parts.length === 2) { startStr = parts[0]; endStr = parts[1]; }
+      }
+    }
+    if ((!startStr || !endStr) && eventEl.dataset.eventId && Cal.store) {
+      const found = Cal.store.allEvents().find(function (ev) { return ev.id === eventEl.dataset.eventId; });
+      if (found) { startStr = found.start; endStr = found.end; }
+    }
+    const startMin = Cal.date.parseTime(startStr);
+    const endMin = Cal.date.parseTime(endStr);
+    if (startMin === null || endMin === null) return null;
+    return { startMin: startMin, endMin: endMin };
+  }
+
+  function armSwallowClick() {
+    const swallow = function (ev) {
+      ev.stopPropagation();
+      ev.preventDefault();
+    };
+    window.addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(function () {
+      window.removeEventListener("click", swallow, { capture: true });
+    }, 50);
   }
 
   function startAutoScroll(colEl, clientY) {
@@ -236,7 +268,7 @@
     const colEl = getDayColFromPoint(e.clientX, e.clientY);
     if (!colEl) return;
 
-    if (isOverEvent(colEl, e.clientY)) return;
+    if (isOverEvent(colEl, e.clientX, e.clientY)) return;
 
     potentialDrag = {
       colEl: colEl,
@@ -337,15 +369,17 @@
     const colEl = eventEl.closest(".tg-daycol");
     if (!colEl) return;
 
-    const eventRect = eventEl.getBoundingClientRect();
-    const startMin = Cal.date.parseTime(eventEl.querySelector(".tg-event-time").textContent.split(" \u2013 ")[0]);
-    const endMin = Cal.date.parseTime(eventEl.querySelector(".tg-event-time").textContent.split(" \u2013 ")[1]);
+    const times = getEventTimes(eventEl);
+    if (!times) return;
+    const startMin = times.startMin;
+    const endMin = times.endMin;
     const eventId = eventEl.dataset.eventId;
     const occDate = eventEl.dataset.occDate;
 
     dragState = {
       type: "resize",
       colEl: colEl,
+      originalColEl: colEl,
       eventEl: eventEl,
       eventId: eventId,
       occDate: occDate,
@@ -386,10 +420,10 @@
     const colEl = eventEl.closest(".tg-daycol");
     if (!colEl) return;
 
-    const eventRect = eventEl.getBoundingClientRect();
-    const timeText = eventEl.querySelector(".tg-event-time").textContent;
-    const startMin = Cal.date.parseTime(timeText.split(" \u2013 ")[0]);
-    const endMin = Cal.date.parseTime(timeText.split(" \u2013 ")[1]);
+    const times = getEventTimes(eventEl);
+    if (!times) return;
+    const startMin = times.startMin;
+    const endMin = times.endMin;
 const duration = endMin - startMin;
 const eventId = eventEl.dataset.eventId;
 const occDate = eventEl.dataset.occDate;
@@ -398,6 +432,7 @@ const grabOffsetMin = getMinutesFromY(colEl, e.clientY) - startMin;
 dragState = {
   type: "move",
   colEl: colEl,
+  originalColEl: colEl,
   eventEl: eventEl,
   eventId: eventId,
   occDate: occDate,
@@ -413,6 +448,7 @@ dragState = {
   startClientY: e.clientY,
   moved: false,
   eventTop: parseFloat(eventEl.style.top) || 0,
+  eventHeight: parseFloat(eventEl.style.height) || 0,
   eventLeft: parseFloat(eventEl.style.left) || 0,
   eventWidth: parseFloat(eventEl.style.width) || 0
 };
@@ -612,13 +648,7 @@ currentMin = Math.max(0, Math.min(24 * 60 - dragState.duration, currentMin));
     const ghostRect = ghostEl ? ghostEl.getBoundingClientRect() : colEl.getBoundingClientRect();
     cleanup();
     openQuickCreate(colEl.dataset.iso, startMin, endMin, ghostRect);
-
-    setTimeout(function () {
-      window.addEventListener("click", function swallowClick(ev) {
-        ev.stopPropagation();
-        ev.preventDefault();
-      }, { capture: true, once: true });
-    }, 0);
+    armSwallowClick();
   }
 
   function handleResizeUp(e) {
@@ -646,12 +676,7 @@ if (moved) {
     startMin: startMin,
     endMin: finalEndMin
   });
-  setTimeout(function () {
-    window.addEventListener("click", function swallowClick(ev) {
-      ev.stopPropagation();
-      ev.preventDefault();
-    }, { capture: true, once: true });
-  }, 0);
+  armSwallowClick();
 }
 }
 
@@ -679,12 +704,7 @@ if (moved || dateChanged || timeChanged) {
     startMin: newStartMin,
     endMin: newEndMin
   });
-  setTimeout(function () {
-    window.addEventListener("click", function swallowClick(ev) {
-      ev.stopPropagation();
-      ev.preventDefault();
-    }, { capture: true, once: true });
-  }, 0);
+  armSwallowClick();
 }
 }
 
@@ -710,7 +730,11 @@ if (moved || dateChanged || timeChanged) {
       recurrence: null
     });
     if (created) {
-      Cal.store.excludeOccurrence(eventId, occDate);
+      const excluded = Cal.store.excludeOccurrence(eventId, occDate);
+      if (!excluded) {
+        Cal.store.deleteEvent(created.id);
+        Cal.toast.show("Không thể di chuyển sự kiện", { type: "error" });
+      }
     } else {
       Cal.toast.show("Không thể di chuyển sự kiện", { type: "error" });
     }
@@ -743,7 +767,11 @@ function commitResize(params) {
       recurrence: null
     });
     if (created) {
-      Cal.store.excludeOccurrence(eventId, occDate);
+      const excluded = Cal.store.excludeOccurrence(eventId, occDate);
+      if (!excluded) {
+        Cal.store.deleteEvent(created.id);
+        Cal.toast.show("Không thể di chuyển sự kiện", { type: "error" });
+      }
     } else {
       Cal.toast.show("Không thể di chuyển sự kiện", { type: "error" });
     }
@@ -755,15 +783,31 @@ function commitResize(params) {
   }
 }
 
+  function revertEventDom() {
+    if (!dragState || !dragState.eventEl) return;
+    if (dragState.type === "move") {
+      if (dragState.originalColEl && dragState.eventEl.parentElement !== dragState.originalColEl) {
+        dragState.originalColEl.appendChild(dragState.eventEl);
+      }
+      dragState.eventEl.style.top = dragState.eventTop + "px";
+    } else if (dragState.type === "resize") {
+      dragState.eventEl.style.top = dragState.eventTop + "px";
+      dragState.eventEl.style.height = dragState.eventHeight + "px";
+    }
+  }
+
 function onPointerCancel(e) {
     if (!dragState) return;
     try { e.target.releasePointerCapture(e.pointerId); } catch (_) {}
     stopAutoScroll();
+    revertEventDom();
     removeGhost();
     cleanup();
   }
 
   function cancelGhost() {
+    stopAutoScroll();
+    revertEventDom();
     removeGhost();
     cleanup();
   }
