@@ -384,6 +384,7 @@
     titleInput.id = titleId;
     titleInput.name = "title";
     titleInput.value = draft.title || "";
+    titleInput.placeholder = "Thêm tiêu đề sự kiện...";
     titleInput.maxLength = MAX_TITLE_LENGTH;
     titleInput.setAttribute("aria-describedby", titleErrId + " modal-title-counter");
     titleInput.setAttribute("aria-required", "true");
@@ -399,6 +400,9 @@
       updateCharCounter(titleInput, "modal-title-counter", MAX_TITLE_LENGTH);
     });
 
+    const dateTimeRow = document.createElement("div");
+    dateTimeRow.className = "form-row-datetime";
+
     const datePicker = Cal.pickers.createDatePicker({
       id: "modal-date-input",
       name: "date",
@@ -406,9 +410,9 @@
       ariaDescribedBy: "modal-date-error",
       ariaRequired: true
     });
-    const dateRow = createPickerField("Ng\u00e0y", datePicker, "modal-date-error");
+    const dateRow = createPickerField("Ngày", datePicker, "modal-date-error");
     dateRow.classList.add("form-row-datetime-item");
-    form.appendChild(dateRow);
+    dateTimeRow.appendChild(dateRow);
 
     const startPicker = Cal.pickers.createTimePicker({
       id: "modal-start-input",
@@ -417,9 +421,9 @@
       ariaDescribedBy: "modal-start-error",
       ariaRequired: true
     });
-    const startRow = createPickerField("B\u1eaft \u0111\u1ea7u", startPicker, "modal-start-error");
+    const startRow = createPickerField("Bắt đầu", startPicker, "modal-start-error");
     startRow.classList.add("form-row-datetime-item");
-    form.appendChild(startRow);
+    dateTimeRow.appendChild(startRow);
 
     const endPicker = Cal.pickers.createTimePicker({
       id: "modal-end-input",
@@ -428,9 +432,11 @@
       ariaDescribedBy: "modal-end-error",
       ariaRequired: true
     });
-    const endRow = createPickerField("K\u1ebft th\u00fac", endPicker, "modal-end-error");
+    const endRow = createPickerField("Kết thúc", endPicker, "modal-end-error");
     endRow.classList.add("form-row-datetime-item");
-    form.appendChild(endRow);
+    dateTimeRow.appendChild(endRow);
+
+    form.appendChild(dateTimeRow);
 
     let userEditedEnd = false;
     const originalDuration = Cal.date.parseTime(draft.end) - Cal.date.parseTime(draft.start);
@@ -461,6 +467,52 @@
     form.appendChild(createPickerField("Danh m\u1ee5c", catPicker, "modal-category-error"));
 
     const existingRec = draft.recurrence || null;
+    let editScope = "series";
+    const showEditScope = mode === "edit" && !!existingRec && !!currentOccDate;
+    if (showEditScope) {
+      const scopeWrap = document.createElement("div");
+      scopeWrap.className = "form-field edit-scope-box";
+      const scopeLab = document.createElement("label");
+      scopeLab.textContent = "Phạm vi áp dụng";
+      scopeWrap.appendChild(scopeLab);
+      const pills = document.createElement("div");
+      pills.className = "edit-scope-pills";
+      const scopeOptions = [
+        { value: "occurrence", label: "Chỉ buổi " + formatDateShort(currentOccDate) },
+        { value: "following", label: "Từ buổi này trở đi" },
+        { value: "series", label: "Toàn bộ chuỗi" }
+      ];
+      scopeOptions.forEach(function (opt) {
+        const pill = document.createElement("label");
+        pill.className = "weekday-pill";
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = "editScope";
+        radio.value = opt.value;
+        if (opt.value === editScope) radio.checked = true;
+        radio.addEventListener("change", function () {
+          if (!radio.checked) return;
+          editScope = opt.value;
+          if (editScope === "occurrence") {
+            datePicker.value = currentOccDate;
+            recField.style.display = "none";
+            recBox.style.display = "none";
+          } else {
+            datePicker.value = editScope === "following" ? currentOccDate : draft.date;
+            recField.style.display = "";
+            updateRecurrenceUI();
+          }
+          if (box.isConnected) setupFocusTrap(box);
+        });
+        const sp = document.createElement("span");
+        sp.textContent = opt.label;
+        pill.appendChild(radio);
+        pill.appendChild(sp);
+        pills.appendChild(pill);
+      });
+      scopeWrap.appendChild(pills);
+      form.appendChild(scopeWrap);
+    }
 
     const recPicker = Cal.pickers.createSelect({
       id: "modal-recurrence-input",
@@ -577,8 +629,9 @@
 
     function updateRecurrenceUI() {
       const freq = recPicker.value;
-      if (freq === "none") {
+      if (freq === "none" || (showEditScope && editScope === "occurrence")) {
         recBox.style.display = "none";
+        if (box.isConnected) setupFocusTrap(box);
         return;
       }
       recBox.style.display = "block";
@@ -587,6 +640,7 @@
       const showUntilDate = untilPicker.value === "until";
       untilDateRow.style.display = showUntilDate ? "flex" : "none";
       if (!showUntilDate) untilErr.textContent = "";
+      if (box.isConnected) setupFocusTrap(box);
     }
     recPicker.addEventListener("change", updateRecurrenceUI);
     untilPicker.addEventListener("change", updateRecurrenceUI);
@@ -598,6 +652,7 @@
     descInput.id = descId;
     descInput.name = "description";
     descInput.value = draft.description || "";
+    descInput.placeholder = "Ghi chú, địa điểm hoặc đường dẫn họp...";
     descInput.maxLength = MAX_DESC_LENGTH;
     descInput.setAttribute("aria-describedby", descErrId + " modal-desc-counter");
     descInput.rows = 4;
@@ -750,6 +805,30 @@
       if (mode === "new") {
         const created = Cal.store.createEvent(data);
         if (!created) { showSaveFailure(); return; }
+      } else if (showEditScope && editScope === "occurrence") {
+        const singleData = Object.assign({}, data, { recurrence: null });
+        const created = Cal.store.createEvent(singleData);
+        if (!created) { showSaveFailure(); return; }
+        const excluded = Cal.store.excludeOccurrence(currentEventId, currentOccDate);
+        if (!excluded) {
+          Cal.store.deleteEvent(created.id);
+          showSaveFailure();
+          return;
+        }
+      } else if (showEditScope && editScope === "following" && currentOccDate !== draft.date) {
+        const nextRec = recurrence ? Object.assign({}, recurrence) : null;
+        if (nextRec && nextRec.exdates) delete nextRec.exdates;
+        const newSeriesData = Object.assign({}, data, { recurrence: nextRec });
+        const created = Cal.store.createEvent(newSeriesData);
+        if (!created) { showSaveFailure(); return; }
+        const prevDay = Cal.date.toISODate(Cal.date.addDays(Cal.date.parseISODate(currentOccDate), -1));
+        const trimmedRec = Object.assign({}, existingRec, { until: prevDay });
+        const updatedOld = Cal.store.updateEvent(currentEventId, { recurrence: trimmedRec });
+        if (updatedOld === null) {
+          Cal.store.deleteEvent(created.id);
+          showSaveFailure();
+          return;
+        }
       } else {
         const res = Cal.store.updateEvent(currentEventId, data);
         if (res === null) { showSaveFailure(); return; }

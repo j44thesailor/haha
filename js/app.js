@@ -89,7 +89,6 @@
         if (cb.checked) state.hiddenCategories = state.hiddenCategories.filter(function (x) { return x !== c.id; });
         else if (state.hiddenCategories.indexOf(c.id) === -1) state.hiddenCategories.push(c.id);
         saveSettings();
-        renderAll();
       });
       const dot = document.createElement("span");
       dot.className = "cat-dot";
@@ -170,6 +169,7 @@
     function closeSidebarDrawer() {
       sidebarEl.classList.remove("open");
       backdropEl.classList.remove("open");
+      if (updateHeaderAria) updateHeaderAria();
     }
 
     backdropEl.addEventListener("click", closeSidebarDrawer);
@@ -210,9 +210,11 @@
       viewSwitchButtons.forEach(function (b) {
         b.setAttribute("aria-pressed", b.dataset.view === state.view ? "true" : "false");
       });
-      // Update sidebar toggle aria-expanded
-      const isCollapsed = state.sidebarCollapsed || (narrowMedia.matches && sidebarEl.classList.contains("open"));
-      btnSidebar.setAttribute("aria-expanded", isCollapsed ? "true" : "false");
+      // Update sidebar toggle aria-expanded (true = thanh bên đang mở)
+      const isExpanded = narrowMedia.matches ? sidebarEl.classList.contains("open") : !state.sidebarCollapsed;
+      btnSidebar.setAttribute("aria-expanded", isExpanded ? "true" : "false");
+      btnSidebar.setAttribute("aria-label", isExpanded ? "Thu gọn thanh bên" : "Mở thanh bên");
+      btnSidebar.title = isExpanded ? "Thu gọn thanh bên" : "Mở thanh bên";
     };
     updateHeaderAria();
 
@@ -221,8 +223,6 @@
         const prevView = state.view;
         state.view = b.dataset.view;
         saveSettings();
-        setActiveViewButton();
-        renderAll();
         if (prevView !== state.view && (state.view === "week" || state.view === "day")) scrollTo8();
       });
     });
@@ -232,10 +232,10 @@
         // ngăn kéo màn hình hẹp: chỉ toggle class tạm trong DOM, KHÔNG lưu settings.sidebarCollapsed
         sidebarEl.classList.toggle("open");
         backdropEl.classList.toggle("open");
+        if (updateHeaderAria) updateHeaderAria();
       } else {
         state.sidebarCollapsed = !state.sidebarCollapsed;
         saveSettings();
-        renderAll();
       }
     });
 
@@ -253,8 +253,7 @@
         state.currentDate = Cal.date.parseISODate(more.dataset.iso);
         state.view = "day";
         saveSettings();
-        setActiveViewButton();
-        renderAll();
+        scrollTo8();
         return;
       }
       const cell = e.target.closest(".month-cell");
@@ -274,6 +273,16 @@
         e.preventDefault();
         e.stopPropagation();
         Cal.modal.openView(evEl.dataset.eventId, evEl.dataset.occDate);
+        return;
+      }
+      const more = e.target.closest(".month-more");
+      if (more) {
+        e.preventDefault();
+        e.stopPropagation();
+        state.currentDate = Cal.date.parseISODate(more.dataset.iso);
+        state.view = "day";
+        saveSettings();
+        scrollTo8();
         return;
       }
       if (state.view === "month") {
@@ -344,6 +353,8 @@
         const line = document.querySelector(".tg-nowline");
         if (line) {
           line.style.top = (mins / 60 * Cal.views.HOUR_HEIGHT) + "px";
+          const lbl = line.querySelector(".tg-nowline-label");
+          if (lbl) lbl.textContent = Cal.date.minutesToHHmm(mins);
         }
       }
       if (nowIso !== lastDayIso) {

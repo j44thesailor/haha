@@ -15,6 +15,7 @@
   let scrollTimer = null;
   let longPressTimer = null;
   let potentialDrag = null;
+  let lastPointerX = 0;
   let lastPointerY = 0;
   let touchMoveHandler = null;
 
@@ -132,7 +133,8 @@
     }, 50);
   }
 
-  function startAutoScroll(colEl, clientY) {
+  function startAutoScroll(colEl, clientX, clientY) {
+    lastPointerX = clientX;
     lastPointerY = clientY;
     if (scrollTimer) return;
     scrollTimer = requestAnimationFrame(autoScrollTick);
@@ -155,6 +157,7 @@
       scrollTimer = null;
       return;
     }
+    const clientX = lastPointerX;
     const clientY = lastPointerY;
     const rect = body.getBoundingClientRect();
     const distanceFromTop = clientY - rect.top;
@@ -170,12 +173,14 @@
     }
 
     if (scrolled) {
-      const colEl = dragState.colEl;
-      const currentMin = getMinutesFromY(colEl, clientY);
-      const snappedCurrent = Cal.date.snapMinutes(currentMin, SNAP_STEP);
-      const startMin = Math.min(dragState.anchorMin, snappedCurrent);
-      const endMin = Math.max(dragState.anchorMin, snappedCurrent);
-      updateGhost(startMin, endMin);
+      const syntheticEv = { clientX: clientX, clientY: clientY };
+      if (dragState.type === "create") {
+        handleCreateMove(syntheticEv);
+      } else if (dragState.type === "resize") {
+        handleResizeMove(syntheticEv);
+      } else if (dragState.type === "move") {
+        handleEventMove(syntheticEv);
+      }
     }
 
     scrollTimer = requestAnimationFrame(autoScrollTick);
@@ -501,6 +506,7 @@ dragState = {
 
     if (!dragState.moved) return;
 
+    lastPointerX = e.clientX;
     lastPointerY = e.clientY;
 
     if (dragState.type === "create") {
@@ -511,7 +517,7 @@ dragState = {
       handleEventMove(e);
     }
 
-    startAutoScroll(dragState.colEl, e.clientY);
+    startAutoScroll(dragState.colEl, e.clientX, e.clientY);
   }
 
   function handleCreateMove(e) {
@@ -562,6 +568,11 @@ dragState = {
 
     dragState.eventEl.style.top = newTop + "px";
     dragState.eventEl.style.height = newHeight + "px";
+    const timeEl = dragState.eventEl.querySelector(".tg-event-time");
+    if (timeEl) {
+      const dispEnd = finalEndMin === 24 * 60 ? 24 * 60 - 1 : finalEndMin;
+      timeEl.textContent = Cal.date.minutesToHHmm(startMin) + " \u2013 " + Cal.date.minutesToHHmm(dispEnd);
+    }
   }
 
   function handleEventMove(e) {
@@ -599,6 +610,11 @@ currentMin = Math.max(0, Math.min(24 * 60 - dragState.duration, currentMin));
     }
 
     dragState.eventEl.style.top = newTop + "px";
+    const timeEl = dragState.eventEl.querySelector(".tg-event-time");
+    if (timeEl) {
+      const dispEnd = newEndMin === 24 * 60 ? 24 * 60 - 1 : newEndMin;
+      timeEl.textContent = Cal.date.minutesToHHmm(newStartMin) + " \u2013 " + Cal.date.minutesToHHmm(dispEnd);
+    }
   }
 
   function onPointerUp(e) {
@@ -785,6 +801,10 @@ function commitResize(params) {
 
   function revertEventDom() {
     if (!dragState || !dragState.eventEl) return;
+    const timeEl = dragState.eventEl.querySelector(".tg-event-time");
+    if (timeEl && typeof dragState.originalStartMin === "number" && typeof dragState.originalEndMin === "number") {
+      timeEl.textContent = Cal.date.minutesToHHmm(dragState.originalStartMin) + " \u2013 " + Cal.date.minutesToHHmm(dragState.originalEndMin);
+    }
     if (dragState.type === "move") {
       if (dragState.originalColEl && dragState.eventEl.parentElement !== dragState.originalColEl) {
         dragState.originalColEl.appendChild(dragState.eventEl);

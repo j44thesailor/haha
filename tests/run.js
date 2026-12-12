@@ -3856,6 +3856,79 @@ test("Stage 1: renderTimeGrid sets data-start/data-end on short events and mode 
   assertEqual(foundEl.dataset.end, "09:15", "data-end present on short event");
 });
 
+// ===== Stage 2 (Mức 2) regression tests =====
+test("Stage 2: index.html uses brand title 'Lịch Cá Nhân' and sans-serif Inter font", function () {
+  const _fs = require("fs");
+  const _path = require("path");
+  const html = _fs.readFileSync(_path.join(__dirname, "..", "index.html"), "utf8");
+  assert(html.includes("<title>Lịch Cá Nhân</title>"), "title updated to Lịch Cá Nhân");
+  assert(!html.includes("Lịch Google Clone"), "old clone title removed");
+  assert(html.includes("Inter"), "Inter font linked");
+});
+
+test("Stage 2: renderMonth includes time chip, weekend class, accessible month-more, and empty-state bar", function () {
+  const { Cal, document } = fresh(EMPTY);
+  const c1 = document.createElement("div");
+  Cal.views.renderMonth(c1, { currentDate: Cal.date.parseISODate("2026-12-12"), view: "month", hiddenCategories: [] }, []);
+  let hasEmptyBar = false;
+  let weekendCells = 0;
+  (function walk(n) {
+    if (!n) return;
+    if (n.className && n.className.indexOf("empty-state-bar") !== -1) hasEmptyBar = true;
+    if (n.className === "month-cell" && n.classList && n.classList.contains("weekend")) weekendCells++;
+    if (n.children) n.children.forEach(walk);
+  })(c1);
+  assert(hasEmptyBar, "empty-state-bar rendered when no visible events");
+  assert(weekendCells === 12, "42-day grid has 12 weekend cells");
+
+  const c2 = document.createElement("div");
+  const evs = [1, 2, 3, 4].map(function (i) {
+    return { id: "e" + i, title: "Ev " + i, date: "2026-12-12", start: "0" + i + ":00", end: "0" + (i + 1) + ":00", categoryId: "work", description: "", recurrence: null };
+  });
+  Cal.views.renderMonth(c2, { currentDate: Cal.date.parseISODate("2026-12-12"), view: "month", hiddenCategories: [] }, evs);
+  let timeChipFound = false;
+  let moreBtn = null;
+  (function walk(n) {
+    if (!n) return;
+    if (n.className === "month-event-time" && n.textContent === "01:00") timeChipFound = true;
+    if (n.className === "month-more") moreBtn = n;
+    if (n.children) n.children.forEach(walk);
+  })(c2);
+  assert(timeChipFound, "month-event-time rendered with start time");
+  assert(moreBtn !== null, "month-more rendered");
+  assertEqual(moreBtn.getAttribute("role"), "button", "month-more has role=button");
+  assertEqual(moreBtn.getAttribute("tabindex"), "0", "month-more has tabindex=0");
+});
+
+test("Stage 2: renderDay enforces min-height >= 20px on short events and renders tg-tick-end", function () {
+  const { Cal, document } = fresh(EMPTY);
+  const c = document.createElement("div");
+  const ev = { id: "s15", title: "Quick", date: "2026-12-12", start: "09:00", end: "09:15", categoryId: "work", description: "", recurrence: null };
+  Cal.views.renderDay(c, { currentDate: Cal.date.parseISODate("2026-12-12"), view: "day", hiddenCategories: [] }, [ev]);
+  let foundEv = null;
+  let foundTickEnd = false;
+  (function walk(n) {
+    if (!n) return;
+    if (n.dataset && n.dataset.eventId === "s15") foundEv = n;
+    if (n.className && n.className.indexOf("tg-tick-end") !== -1) foundTickEnd = true;
+    if (n.children) n.children.forEach(walk);
+  })(c);
+  assert(foundEv !== null, "short event found");
+  assert(parseFloat(foundEv.style.height) >= 20, "short event height clamped >= 20px");
+  assert(foundTickEnd, "24:00 tick has tg-tick-end class");
+});
+
+test("Stage 2: setSettings rollback on quota error preserves previous settings cleanly", function () {
+  const { Cal, localStorage } = fresh(EMPTY);
+  assertEqual(Cal.store.getSettings().view, "month");
+  const origSet = localStorage.setItem;
+  localStorage.setItem = function () { const err = new Error("quota"); err.name = "QuotaExceededError"; throw err; };
+  Cal.store.setSettings({ view: "week", sidebarCollapsed: true });
+  localStorage.setItem = origSet;
+  assertEqual(Cal.store.getSettings().view, "month", "view rolled back on quota error");
+  assertEqual(Cal.store.getSettings().sidebarCollapsed, false, "sidebarCollapsed rolled back");
+});
+
 Promise.all(pendingAsync).then(function () {
 let pass = 0, fail = 0, knownFail = 0, knownPass = 0;
 for (const r of results) {

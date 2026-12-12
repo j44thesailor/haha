@@ -31,6 +31,8 @@ const subscribers = [];
 
 function snapshotState() { return JSON.parse(JSON.stringify(state)); }
 function restoreState(snap) { state = snap; }
+function snapshotSettings() { return JSON.parse(JSON.stringify(state.settings)); }
+function restoreSettings(snap) { state.settings = snap; }
 
   function load() {
     // returns object with special flags handled by init/reload
@@ -378,26 +380,26 @@ function restoreState(snap) { state = snap; }
   }
 
   function setHiddenCategories(arr) {
-    const snap = snapshotState();
+    const snap = snapshotSettings();
     state.settings.hiddenCategories = Array.isArray(arr) ? arr.slice() : [];
-    if (!save()) { restoreState(snap); return; }
+    if (!save()) { restoreSettings(snap); return; }
     notify();
   }
 
   function setSidebarCollapsed(v) {
-    const snap = snapshotState();
+    const snap = snapshotSettings();
     state.settings.sidebarCollapsed = !!v;
-    if (!save()) { restoreState(snap); return; }
+    if (!save()) { restoreSettings(snap); return; }
     notify();
   }
 
   function setSettings(partial) {
     if (!partial || typeof partial !== "object") partial = {};
-    const snap = snapshotState();
+    const snap = snapshotSettings();
     if (partial.hiddenCategories !== undefined) state.settings.hiddenCategories = Array.isArray(partial.hiddenCategories) ? partial.hiddenCategories.slice() : state.settings.hiddenCategories;
     if (partial.sidebarCollapsed !== undefined) state.settings.sidebarCollapsed = !!partial.sidebarCollapsed;
     if (partial.view !== undefined && ["month","week","day"].indexOf(partial.view) !== -1) state.settings.view = partial.view;
-    if (!save()) { restoreState(snap); return; }
+    if (!save()) { restoreSettings(snap); return; }
     notify();
   }
   function reload() {

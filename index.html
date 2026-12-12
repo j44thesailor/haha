@@ -4,7 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0b0a18" />
-  <title>Lịch Google Clone</title>
+  <title>Lịch Cá Nhân</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
@@ -27,12 +30,12 @@
           <button id="btn-signout" class="btn btn-full" type="button" role="menuitem">Đăng xuất</button>
         </div>
       </div>
-      <button id="btn-new-event" class="btn btn-primary" aria-label="Tạo sự kiện">+</button>
+      <button id="btn-new-event" class="btn btn-primary btn-new-event" aria-label="Tạo sự kiện"><span class="btn-new-plus" aria-hidden="true">+</span><span class="btn-new-label"> Tạo sự kiện</span></button>
     </div>
   </header>
   <div id="app-body">
     <aside id="sidebar">
-      <div class="brand">● LỊCH<span class="brand-sub">quản lý thời gian</span></div>
+      <div class="brand"><span class="brand-dot" aria-hidden="true"></span>Lịch Cá Nhân<span class="brand-sub">Quản lý thời gian</span></div>
       <div id="mini-cal"></div>
       <div class="section-label">DANH MỤC</div>
       <div id="category-filters" class="cat-filters"></div>
